@@ -16,7 +16,18 @@ import {
   BarChart3,
   Trash2,
   ShoppingCart,
+  MapPin,
+  Tag,
+  Loader2,
+  ChevronDown,
+  X,
 } from "lucide-react";
+import { toast } from "sonner";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { bulkSetOrderSku } from "@/lib/product-share.functions";
 import { supabase } from "@/integrations/supabase/client";
 import {
   PageHeader,
@@ -191,6 +202,13 @@ function OrdersPage() {
 
   // Filtro por producto elegido desde «Ventas por producto».
   const [productFilter, setProductFilter] = useState<string | null>(null);
+  // Filtro por varias ciudades y edición de SKU en lote (con un solo producto filtrado).
+  const [cityFilter, setCityFilter] = useState<string[]>([]);
+  const [citySearch, setCitySearch] = useState("");
+  const [skuDialogOpen, setSkuDialogOpen] = useState(false);
+  const [bulkSku, setBulkSku] = useState("");
+  const [bulkSkuProduct, setBulkSkuProduct] = useState(true);
+  const [bulkSkuBusy, setBulkSkuBusy] = useState(false);
 
   // Siempre comienza en HOY.
   const [dateFrom, setDateFrom] = useState(getTodayDate);
@@ -463,6 +481,10 @@ function OrdersPage() {
    * VENTAS POR PRODUCTO (período, sin cancelados)
    * ============================================================
    */
+  const cityKey = (city?: string | null) => {
+    const c = String(city ?? "").replace(/\s+/g, " ").trim();
+    return c ? c.charAt(0).toUpperCase() + c.slice(1) : "Sin ciudad";
+  };
   const productKey = (order: { product_title?: string | null; product_id?: string | null }) =>
     (order.product_title?.trim() || "Sin producto").replace(/\s+/g, " ");
   const productStats = useMemo(() => {
@@ -479,6 +501,15 @@ function OrdersPage() {
     return [...map.values()].sort((a, b) => b.orders - a.orders || b.total - a.total);
   }, [ordersInDateRange]);
   const productOrdersTotal = productStats.reduce((sum, row) => sum + row.orders, 0);
+  // Lista del filtro «Ciudades»: ciudades con pedidos (con cuántos tiene cada una).
+  const cityOptions = useMemo(() => {
+    const count = new Map<string, number>();
+    for (const order of orders ?? []) {
+      const c = cityKey(order.city);
+      count.set(c, (count.get(c) ?? 0) + 1);
+    }
+    return [...count.entries()].sort((a, b) => a[0].localeCompare(b[0], "es"));
+  }, [orders]);
   // Lista del selector «Producto»: todos los productos que tienen pedidos (de cualquier fecha).
   const productOptions = useMemo(() => {
     const names = new Set<string>();
@@ -582,8 +613,9 @@ function OrdersPage() {
         orderNumber.includes(query);
 
       const matchProduct = !productFilter || productKey(order) === productFilter;
+      const matchCity = cityFilter.length === 0 || cityFilter.includes(cityKey(order.city));
 
-      return matchStatus && matchSearch && matchProduct;
+      return matchStatus && matchSearch && matchProduct && matchCity;
     });
   }, [
     baseOrders,
@@ -591,7 +623,27 @@ function OrdersPage() {
     status,
     search,
     productFilter,
+    cityFilter,
   ]);
+
+  // Pedidos filtrados que todavía se pueden cambiar (pendientes y sin cargar al E-commerce).
+  const skuEditable = filtered.filter(o => ["nuevo", "confirmado"].includes(o.status) && !(o as { ecommerce_synced_at?: string | null }).ecommerce_synced_at);
+  async function applyBulkSku() {
+    const sku = bulkSku.trim();
+    if (!sku || !skuEditable.length) return;
+    setBulkSkuBusy(true);
+    try {
+      const r = await bulkSetOrderSku({ data: { orderIds: skuEditable.slice(0, 500).map(o => o.id), sku, alsoProduct: bulkSkuProduct } });
+      toast.success(`SKU «${sku}» puesto en ${r.updated} pedido(s)${r.productUpdated ? " y en el producto" : ""}. Cargados al E-commerce: ${r.loaded}${r.failed ? ` · con observaciones: ${r.failed}` : ""}.`);
+      setSkuDialogOpen(false);
+      setBulkSku("");
+      queryClient.invalidateQueries({ queryKey: ["orders"] });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo cambiar el SKU");
+    } finally {
+      setBulkSkuBusy(false);
+    }
+  }
 
   const eligibleVisible = filtered.filter(o => ["nuevo", "confirmado"].includes(o.status));
   const allVisibleSelected = eligibleVisible.length > 0 && eligibleVisible.every(o => selectedIds.includes(o.id));
@@ -1208,7 +1260,7 @@ function OrdersPage() {
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
 
               <Input
-                className="pl-9"
+                className="rounded-full pl-9"
                 placeholder="Buscar por cliente, teléfono o número"
                 value={search}
                 onChange={(event) =>
@@ -1229,7 +1281,7 @@ function OrdersPage() {
                 handleStatusChange
               }
             >
-              <SelectTrigger className="w-52">
+              <SelectTrigger className="w-52 rounded-full">
                 <SelectValue placeholder="Seleccionar estado" />
               </SelectTrigger>
 
@@ -1258,11 +1310,11 @@ function OrdersPage() {
               value={productFilter ?? "__todos"}
               onValueChange={(value) => setProductFilter(value === "__todos" ? null : value)}
             >
-              <SelectTrigger className="w-64">
+              <SelectTrigger className={`w-64 rounded-full ${productFilter ? "border-primary bg-primary/10 text-primary" : ""}`}>
                 <SelectValue placeholder="Todos los productos" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__todos">Todos los productos</SelectItem>
+                <SelectItem value="__todos">📦 Todos los productos</SelectItem>
                 {productOptions.map((name) => (
                   <SelectItem key={name} value={name}>
                     {name}
@@ -1270,7 +1322,99 @@ function OrdersPage() {
                 ))}
               </SelectContent>
             </Select>
+
+            {/* Filtro por varias ciudades */}
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className={`inline-flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-medium shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md ${
+                    cityFilter.length ? "border-primary bg-primary/10 text-primary" : "border-border bg-card hover:border-primary/50"
+                  }`}
+                >
+                  <MapPin className="h-4 w-4" />
+                  {cityFilter.length === 0 ? "Todas las ciudades" : cityFilter.length === 1 ? cityFilter[0] : `${cityFilter.length} ciudades`}
+                  <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-72 p-0">
+                <div className="border-b p-2">
+                  <Input placeholder="Buscar ciudad…" value={citySearch} onChange={(e) => setCitySearch(e.target.value)} className="h-8" />
+                </div>
+                <div className="max-h-72 overflow-y-auto p-1">
+                  {cityOptions
+                    .filter(([name]) => name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+                      .includes(citySearch.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim()))
+                    .map(([name, count]) => (
+                      <label key={name} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
+                        <Checkbox
+                          checked={cityFilter.includes(name)}
+                          onCheckedChange={(checked) =>
+                            setCityFilter((current) => checked ? [...current, name] : current.filter((c) => c !== name))}
+                        />
+                        <span className="flex-1 truncate">{name}</span>
+                        <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
+                      </label>
+                    ))}
+                </div>
+                {cityFilter.length > 0 && (
+                  <div className="border-t p-2">
+                    <Button variant="ghost" size="sm" className="w-full" onClick={() => setCityFilter([])}>Quitar filtro de ciudades</Button>
+                  </div>
+                )}
+              </PopoverContent>
+            </Popover>
+
+            {/* Con UN producto filtrado: cambiar el SKU de todos esos pedidos y cargarlos. */}
+            {productFilter && skuEditable.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSkuDialogOpen(true)}
+                className="inline-flex h-10 items-center gap-2 rounded-full bg-gradient-to-r from-primary to-cyan-500 px-4 text-sm font-semibold text-primary-foreground shadow-md transition-all hover:-translate-y-0.5 hover:shadow-lg"
+              >
+                <Tag className="h-4 w-4" />
+                Cambiar SKU ({skuEditable.length})
+              </button>
+            )}
+
+            {(productFilter || cityFilter.length > 0) && (
+              <button
+                type="button"
+                onClick={() => { setProductFilter(null); setCityFilter([]); }}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <X className="h-4 w-4" /> Limpiar filtros
+              </button>
+            )}
           </div>
+
+          <Dialog open={skuDialogOpen} onOpenChange={setSkuDialogOpen}>
+            <DialogContent className="max-w-md">
+              <DialogHeader>
+                <DialogTitle>Cambiar SKU de {skuEditable.length} pedido(s)</DialogTitle>
+                <DialogDescription>
+                  Producto: <b>{productFilter}</b>{cityFilter.length ? ` · ${cityFilter.join(", ")}` : ""}. Solo se cambian los pedidos pendientes que todavía no están cargados; después se cargan al E-commerce.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label>SKU nuevo</Label>
+                  <Input autoFocus placeholder="Ej. Cuchillo Pelador con Manga de Madera-130022" value={bulkSku} onChange={(e) => setBulkSku(e.target.value)} />
+                </div>
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={bulkSkuProduct} onCheckedChange={(v) => setBulkSkuProduct(Boolean(v))} />
+                  Guardar también este SKU en el producto (para los pedidos nuevos)
+                </label>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setSkuDialogOpen(false)}>Cancelar</Button>
+                <Button onClick={applyBulkSku} disabled={bulkSkuBusy || !bulkSku.trim()}>
+                  {bulkSkuBusy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Tag className="mr-1 h-4 w-4" />}
+                  Cambiar y cargar
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
 
           {/* AVISO DE FILTRO GLOBAL */}
           {quickFilter !== "none" && (
