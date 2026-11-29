@@ -307,7 +307,9 @@ function ProductsPage() {
       }
       let productId = values.id;
       const oldSku = productId ? String((products ?? []).find(p=>p.id===productId)?.sku ?? "").trim() : "";
-      const shouldRetrySku = Boolean(productId && payload.sku && oldSku !== payload.sku);
+      // Con SKU se revisan siempre los pedidos pendientes que no lo tengan o tengan uno viejo.
+      const shouldRetrySku = Boolean(productId && payload.sku);
+      void oldSku;
       if (productId) {
         // Editar nunca cambia la tienda ni el dueño del producto.
         const { workspace_id: _w, user_id: _u, created_by: _c, ...updatePayload } = payload;
@@ -401,9 +403,9 @@ function ProductsPage() {
     onSuccess: ({retryResult,retryError,shouldRetrySku}) => {
       if (retryError) toast.warning("SKU guardado, pero no se pudo reintentar la carga automática: "+retryError);
       else if (shouldRetrySku && retryResult?.enabled)
-        toast.success(`SKU guardado. Carga probada: ${retryResult.loaded} pedido(s) cargado(s), ${retryResult.failed} con observaciones.`);
+        toast.success(`SKU guardado en ${retryResult.updated} pedido(s). Carga al E-commerce: ${retryResult.loaded} cargado(s), ${retryResult.failed} con observaciones.`);
       else if (shouldRetrySku && retryResult && !retryResult.enabled)
-        toast.info("SKU guardado. La carga automática de DCANP no está habilitada o vinculada para esta tienda.");
+        toast.success(retryResult.updated ? `Producto guardado. SKU agregado a ${retryResult.updated} pedido(s) pendiente(s).` : "Producto guardado");
       else toast.success("Producto guardado");
       queryClient.invalidateQueries({queryKey:["product-sharing",workspaceId]});
       setOpen(false);
@@ -955,6 +957,25 @@ function ProductsPage() {
                           <Trash2 className="h-4 w-4 text-destructive" />
                         </Button>
                       </div>
+                      {(() => {
+                        // Ficha de ahorro: cuánto ahorra el cliente con esta opción frente a comprar de a 1.
+                        const qty = packQuantityFromLabel(item.label, item.quantity);
+                        const unit = form.prices.find(p => packQuantityFromLabel(p.label, p.quantity) === 1 && Number(p.price) > 0);
+                        if (!unit || qty <= 1 || !(Number(item.price) > 0)) return null;
+                        const unitTotal = (Number(unit.price) + (Number(unit.delivery_fee) || 0)) * qty;
+                        const optionTotal = Number(item.price) + (Number(item.delivery_fee) || 0);
+                        const saved = Math.round(unitTotal - optionTotal);
+                        const pct = Math.round((saved / unitTotal) * 100);
+                        return saved > 0 ? (
+                          <p className="rounded-md bg-emerald-500/10 px-2 py-1 text-xs font-medium text-emerald-600 dark:text-emerald-400 sm:col-span-5">
+                            💰 Ahorra ₲ {saved.toLocaleString("es-PY")} ({pct}%) frente a comprar {qty} de a 1 · sale ₲ {Math.round(optionTotal / qty).toLocaleString("es-PY")} c/u
+                          </p>
+                        ) : saved < 0 ? (
+                          <p className="rounded-md bg-amber-500/10 px-2 py-1 text-xs font-medium text-amber-600 dark:text-amber-400 sm:col-span-5">
+                            ⚠️ Esta opción sale ₲ {Math.abs(saved).toLocaleString("es-PY")} MÁS cara que comprar {qty} de a 1. Revisá el precio.
+                          </p>
+                        ) : null;
+                      })()}
                     </div>
                   ))}
                 </div>

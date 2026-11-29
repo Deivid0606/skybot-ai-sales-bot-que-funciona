@@ -2044,6 +2044,10 @@ async function processMessage(conn: Conn, profileName: string | null, message: I
       .select("order_number,status").eq("workspace_id",workspaceId)
       .eq("conversation_id",conversation.id).order("created_at",{ascending:false}).limit(1).maybeSingle();
     reply = stripBotFillers(reply);
+    // Cliente que ya compró y saluda: «¿En qué puedo ayudarte hoy?» suena a bot; un vendedor
+    // pregunta por su pedido o si quiere algo más.
+    reply = reply.replace(/¿\s*(?:y\s+)?(?:en\s+)?qu[eé]\s+(?:m[aá]s\s+)?(?:te\s+)?puedo\s+ayudar(?:te)?(?:\s+(?:hoy|esta\s+(?:noche|tarde|ma[ñn]ana)|espec[ií]ficamente))?\s*\??/gi,
+      "¿Querés consultar algo de tu pedido o te interesa otro producto?").trim();
     const safe=safePostSaleReply({reply,customerText:body,
       orderNumber:lastPersisted?.order_number,orderStatus:lastPersisted?.status});
     if(safe.corrected)console.warn("[BOT_SKY_POSTSALE_RECONFIRM_BLOCKED]",{conversationId:conversation.id,source:"general"});
@@ -4287,7 +4291,7 @@ ${expectedReceiptTotal !== null && documentedReceiptTotal > expectedReceiptTotal
       outgoingText = stripBotFillers(outgoingText);
       // «¿En qué puedo ayudarte hoy?» suena a bot: antes de la venta, un vendedor pregunta qué busca.
       if (!conversation.sale_closed)
-        outgoingText = outgoingText.replace(/¿\s*(?:en\s+)?qu[eé]\s+(?:te\s+)?puedo\s+ayudar(?:te)?(?:\s+hoy)?\s*\?/gi, "¿Qué producto te interesa?")
+        outgoingText = outgoingText.replace(/¿?\s*(?:y\s+)?(?:en\s+)?qu[eé]\s+(?:m[aá]s\s+)?(?:te\s+)?puedo\s+ayudar(?:te)?(?:\s+(?:hoy|esta\s+(?:noche|tarde|ma[ñn]ana)|espec[ií]ficamente))?\s*\?/gi, "¿Qué producto te interesa?")
           .replace(/(¿Qué producto te interesa\?)([\s\S]*?)¿Cuál te interesa\?/, "$1$2").trim();
       // «No puedo enviar fotos» con fotos cargadas en el producto: se mandan las fotos y se quita esa frase.
       const deniesPhotos = /no\s+(?:te\s+)?puedo\s+(?:enviar|mandar|pasar)(?:te)?\s+(?:fotos?|im[aá]gen(?:es)?|videos?)/i;
@@ -5546,6 +5550,16 @@ async function sendProductPhotos(args: { workspaceId: string; ownerId: string; c
   return sent;
 }
 
+/** «(ahorrás Gs. 19.000)»: cuánto ahorra el cliente con una opción de varias unidades frente a comprar de a 1. */
+function savingsNote(options: Array<{ label: string; price: number | string; quantity?: number | null; delivery_fee?: number | null }>, o: { label: string; price: number | string; quantity?: number | null; delivery_fee?: number | null }): string {
+  const qtyOf = (x: { label: string; quantity?: number | null }) => Math.max(1, Number(x.quantity) || Number(String(x.label).match(/\d+/)?.[0]) || 1);
+  const unit = options.find(x => qtyOf(x) === 1 && Number(x.price) > 0);
+  const q = qtyOf(o);
+  if (!unit || q <= 1) return "";
+  const saved = Math.round((Number(unit.price) + (Number(unit.delivery_fee) || 0)) * q - (Number(o.price) + (Number(o.delivery_fee) || 0)));
+  return saved >= 1000 ? ` _(ahorrás Gs. ${saved.toLocaleString("es-PY")})_` : "";
+}
+
 async function sendCatalogByKeyword(args: {
   workspaceId: string;
   ownerId: string;
@@ -5665,7 +5679,7 @@ ${match.products.description ?? ""}`.trim();
   // Los precios se envían aparte, 5 segundos después del copy + imagen.
   const copy = baseCopy;
   const pricesMessage = options.length
-    ? `💰 *Precios disponibles:*\n${options.map((o) => `• *${o.label}* — Gs. ${Math.round(Number(o.price)).toLocaleString("es-PY")}${Number((o as { delivery_fee?: number | null }).delivery_fee) > 0 ? ` + delivery Gs. ${Math.round(Number((o as { delivery_fee?: number | null }).delivery_fee)).toLocaleString("es-PY")}` : options.some(x => Number((x as { delivery_fee?: number | null }).delivery_fee) > 0) ? " (envío gratis)" : ""}`).join("\n")}${args.emergency ? "" : `\n\n${String((match.products as { discovery_question?: string | null }).discovery_question ?? "").trim() || "¿Cuál te interesa? 😊"}`}`
+    ? `💰 *Precios disponibles:*\n${options.map((o) => `• *${o.label}* — Gs. ${Math.round(Number(o.price)).toLocaleString("es-PY")}${Number((o as { delivery_fee?: number | null }).delivery_fee) > 0 ? ` + delivery Gs. ${Math.round(Number((o as { delivery_fee?: number | null }).delivery_fee)).toLocaleString("es-PY")}` : options.some(x => Number((x as { delivery_fee?: number | null }).delivery_fee) > 0) ? " (envío gratis)" : ""}${savingsNote(options as any, o as any)}`).join("\n")}${args.emergency ? "" : `\n\n${String((match.products as { discovery_question?: string | null }).discovery_question ?? "").trim() || "¿Cuál te interesa? 😊"}`}`
     : null;
 
   const { sendWhatsAppMedia: sendWhatsAppMediaNow } = await import("@/lib/whatsapp.server");
