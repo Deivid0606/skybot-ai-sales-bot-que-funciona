@@ -189,12 +189,15 @@ export const bulkSetOrderSku = createServerFn({method:"POST"})
     }
     // Líneas del pedido de ESE producto (en pedidos de un solo artículo, todas).
     const productIds=[...new Set(pending.map((o:any)=>o.product_id).filter(Boolean))] as string[];
-    for(let i=0;i<ids.length;i+=200){
-      const batch=ids.slice(i,i+200);
-      let q=supabaseAdmin.from("order_items").update({sku:data.sku}).in("order_id",batch);
-      if(productIds.length===1) q=q.or(`product_id.eq.${productIds[0]},product_id.is.null`);
-      const {error:itErr}=await q;
-      if(itErr) throw itErr;
+    // En cada pedido se cambia solo la línea de SU producto (o la línea sin producto).
+    const byProduct=new Map<string,string[]>();
+    for(const o of pending as any[]) if(o.product_id) byProduct.set(o.product_id,[...(byProduct.get(o.product_id)??[]),o.id]);
+    for(const [pid,list] of byProduct){
+      for(let i=0;i<list.length;i+=200){
+        const {error:itErr}=await supabaseAdmin.from("order_items").update({sku:data.sku})
+          .in("order_id",list.slice(i,i+200)).or(`product_id.eq.${pid},product_id.is.null`);
+        if(itErr) throw itErr;
+      }
     }
     let productUpdated=false;
     if(data.alsoProduct && productIds.length===1){
