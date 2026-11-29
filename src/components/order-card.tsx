@@ -305,7 +305,7 @@ export function OrderCard({ order }: { order: Order }) {
             if (!d.dcanp_order_number) return null;
             return (
               <span
-                className="inline-flex min-h-8 max-w-full items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/10 px-2 text-xs text-sky-700 dark:text-sky-300"
+                className="inline-flex min-h-8 max-w-full items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/10 px-2 text-xs text-sky-700 dark:text-sky-300"
                 title={d.dcanp_guide_at ? `Guía generada el ${new Date(d.dcanp_guide_at).toLocaleString("es-PY")}` : "Pedido cargado en DCANP"}
               >
                 🚚 DCANP Nº {d.dcanp_order_number}{d.dcanp_status ? ` · ${d.dcanp_status}` : ""}
@@ -325,24 +325,25 @@ export function OrderCard({ order }: { order: Order }) {
               : meta.status === "error"
                 ? { text: "⚠️ Meta: error", cls: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300", title: meta.detail ?? "Meta no aceptó la venta." }
                 : { text: "Meta: pendiente", cls: "border-dashed text-muted-foreground", title: "Se reenvía sola con la próxima venta de la tienda." };
-            return <span className={`inline-flex h-8 items-center rounded-md border px-2 text-xs ${look.cls}`} title={look.title}>{look.text}</span>;
+            return <span className={`inline-flex h-8 items-center rounded-full border px-3 text-xs ${look.cls}`} title={look.title}>{look.text}</span>;
           })()}
 
           {(order as Order & { ecommerce_status?: string | null }).ecommerce_status && (
             <span
-              className="inline-flex h-8 items-center rounded-md border border-dashed px-2 text-xs text-muted-foreground"
+              className="inline-flex h-8 items-center rounded-full border border-dashed px-3 text-xs text-muted-foreground"
               title="Estado actual del pedido en el E-commerce (se actualiza solo)"
             >
               E-commerce: <span className="ml-1 font-semibold text-foreground">{(order as Order & { ecommerce_status?: string | null }).ecommerce_status}</span>
             </span>
           )}
 
-          <Button size="sm" onClick={sendToEcommerce} disabled={isMixedVariantOrder || hasSeveralItems} title={hasSeveralItems ? "Usá la carga por lote de Pedidos para importar todos los artículos" : isMixedVariantOrder ? "Variantes antiguas: revisar manualmente" : "Cargar a E-commerce"}>
+          <Button size="sm" className="rounded-full shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md border-0 bg-gradient-to-r from-primary to-cyan-500 text-primary-foreground hover:opacity-95" onClick={sendToEcommerce} disabled={isMixedVariantOrder || hasSeveralItems} title={hasSeveralItems ? "Usá la carga por lote de Pedidos para importar todos los artículos" : isMixedVariantOrder ? "Variantes antiguas: revisar manualmente" : "Cargar a E-commerce"}>
             <ShoppingCart className="mr-1 h-4 w-4" /> Ecommerce
           </Button>
           <Button
             size="sm"
             variant="outline"
+            className="rounded-full shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md border-sky-500/40 bg-sky-500/10 text-sky-700 hover:bg-sky-500/20 dark:text-sky-300"
             onClick={() =>
               order.conversation_id
                 ? navigate({ to: "/inbox", search: { c: order.conversation_id } })
@@ -351,7 +352,7 @@ export function OrderCard({ order }: { order: Order }) {
           >
             <MessageSquare className="mr-1 h-4 w-4" /> Abrir chat
           </Button>
-          <Button size="sm" variant="outline" onClick={() => setChatOpen(true)}>
+          <Button size="sm" variant="outline" className="rounded-full shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md border-violet-500/40 bg-violet-500/10 text-violet-700 hover:bg-violet-500/20 dark:text-violet-300" onClick={() => setChatOpen(true)}>
             <Eye className="mr-1 h-4 w-4" /> Vista previa
           </Button>
           <Button
@@ -360,22 +361,22 @@ export function OrderCard({ order }: { order: Order }) {
             onClick={() => openReceipt(false)}
             className={
               order.receipt_url
-                ? "border-emerald-600 bg-emerald-600 text-white hover:border-emerald-700 hover:bg-emerald-700 hover:text-white"
-                : undefined
+                ? "rounded-full shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md border-emerald-600 bg-emerald-600 text-white hover:border-emerald-700 hover:bg-emerald-700 hover:text-white"
+                : "rounded-full shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
             }
           >
             <FileText className="mr-1 h-4 w-4" /> Comprobante
           </Button>
-          <Button size="sm" variant="outline" onClick={() => openReceipt(true)}>
+          <Button size="sm" variant="outline" className="rounded-full shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md" onClick={() => openReceipt(true)}>
             <Download className="mr-1 h-4 w-4" /> Descargar
           </Button>
-          <Button size="sm" variant="outline" onClick={() => setEditOpen(true)}>
+          <Button size="sm" variant="outline" className="rounded-full shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md border-amber-500/40 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-300" onClick={() => setEditOpen(true)}>
             <Pencil className="mr-1 h-4 w-4" /> Editar
           </Button>
-          <Button size="sm" variant="outline" onClick={copyData}>
+          <Button size="sm" variant="outline" className="rounded-full shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md" onClick={copyData}>
             <Copy className="mr-1 h-4 w-4" /> Copiar datos
           </Button>
-          <Button size="sm" variant="outline" onClick={() => setInfoOpen(true)}>
+          <Button size="sm" variant="outline" className="rounded-full shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md" onClick={() => setInfoOpen(true)}>
             <History className="mr-1 h-4 w-4" /> Historial
           </Button>
         </div>

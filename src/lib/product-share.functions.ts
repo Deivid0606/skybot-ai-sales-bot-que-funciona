@@ -158,3 +158,59 @@ export const retryOrderLoadNow = createServerFn({method:"POST"})
     const {retryDcanpForOrders}=await import("@/lib/dcanp-auto-import.server");
     return await retryDcanpForOrders(order.workspace_id, [order.id]);
   });
+
+/**
+ * Pedidos → «Cambiar SKU» con un solo producto filtrado: pone el SKU en todos esos pedidos (y en
+ * sus líneas de ese producto), opcionalmente también en el producto, e intenta cargarlos YA en el
+ * E-commerce. Solo toca pedidos pendientes (nuevo/confirmado) que todavía no se cargaron.
+ */
+export const bulkSetOrderSku = createServerFn({method:"POST"})
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input:unknown)=>z.object({
+    orderIds:z.array(z.string().uuid()).min(1).max(500),
+    sku:z.string().trim().min(1).max(120),
+    alsoProduct:z.boolean().optional(),
+  }).parse(input))
+  .handler(async ({data,context})=>{
+    const {supabase}=context;
+    // Con la sesión del usuario: solo ve pedidos de sus tiendas (RLS).
+    const {data:visible,error}=await supabase.from("orders")
+      .select("id,workspace_id,product_id,status,ecommerce_synced_at").in("id",data.orderIds);
+    if (error) throw error;
+    const pending=(visible??[]).filter((o:any)=>["nuevo","confirmado"].includes(String(o.status)) && !o.ecommerce_synced_at);
+    if (!pending.length) return {updated:0,skipped:(visible??[]).length,loaded:0,failed:0,productUpdated:false};
+    const {supabaseAdmin}=await import("@/integrations/supabase/client.server");
+    const ids=pending.map((o:any)=>o.id);
+    for(let i=0;i<ids.length;i+=200){
+      const batch=ids.slice(i,i+200);
+      const {error:upErr}=await supabaseAdmin.from("orders")
+        .update({sku:data.sku,ecommerce_sync_error:null,ecommerce_sync_attempted_at:null} as never).in("id",batch);
+      if(upErr) throw upErr;
+    }
+    // Líneas del pedido de ESE producto (en pedidos de un solo artículo, todas).
+    const productIds=[...new Set(pending.map((o:any)=>o.product_id).filter(Boolean))] as string[];
+    for(let i=0;i<ids.length;i+=200){
+      const batch=ids.slice(i,i+200);
+      let q=supabaseAdmin.from("order_items").update({sku:data.sku}).in("order_id",batch);
+      if(productIds.length===1) q=q.or(`product_id.eq.${productIds[0]},product_id.is.null`);
+      const {error:itErr}=await q;
+      if(itErr) throw itErr;
+    }
+    let productUpdated=false;
+    if(data.alsoProduct && productIds.length===1){
+      const {error:pErr}=await supabase.from("products").update({sku:data.sku}).eq("id",productIds[0]);
+      productUpdated=!pErr;
+    }
+    // Cargar ya en el E-commerce, por tienda (de a 50).
+    const {retryDcanpForOrders}=await import("@/lib/dcanp-auto-import.server");
+    let loaded=0,failed=0;
+    const byWs=new Map<string,string[]>();
+    for(const o of pending as any[]) byWs.set(o.workspace_id,[...(byWs.get(o.workspace_id)??[]),o.id]);
+    for(const [ws,list] of byWs){
+      for(let i=0;i<list.length;i+=50){
+        const r=await retryDcanpForOrders(ws,list.slice(i,i+50));
+        loaded+=r.loaded??0; failed+=r.failed??0;
+      }
+    }
+    return {updated:ids.length,skipped:(visible??[]).length-ids.length,loaded,failed,productUpdated};
+  });
