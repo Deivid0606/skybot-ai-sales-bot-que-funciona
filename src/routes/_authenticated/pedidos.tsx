@@ -207,7 +207,6 @@ function OrdersPage() {
   const [citySearch, setCitySearch] = useState("");
   const [skuDialogOpen, setSkuDialogOpen] = useState(false);
   const [bulkSku, setBulkSku] = useState("");
-  const [bulkSkuProduct, setBulkSkuProduct] = useState(true);
   const [bulkSkuBusy, setBulkSkuBusy] = useState(false);
 
   // Siempre comienza en HOY.
@@ -627,14 +626,16 @@ function OrdersPage() {
   ]);
 
   // Pedidos filtrados que todavía se pueden cambiar (pendientes y sin cargar al E-commerce).
-  const skuEditable = filtered.filter(o => ["nuevo", "confirmado"].includes(o.status) && !(o as { ecommerce_synced_at?: string | null }).ecommerce_synced_at);
+  // Solo los pedidos SELECCIONADOS (pendientes y sin cargar). El producto no se toca.
+  const skuEditable = (orders ?? []).filter(o => selectedIds.includes(o.id) &&
+    ["nuevo", "confirmado"].includes(o.status) && !(o as { ecommerce_synced_at?: string | null }).ecommerce_synced_at);
   async function applyBulkSku() {
     const sku = bulkSku.trim();
     if (!sku || !skuEditable.length) return;
     setBulkSkuBusy(true);
     try {
-      const r = await bulkSetOrderSku({ data: { orderIds: skuEditable.slice(0, 500).map(o => o.id), sku, alsoProduct: bulkSkuProduct } });
-      toast.success(`SKU «${sku}» puesto en ${r.updated} pedido(s)${r.productUpdated ? " y en el producto" : ""}. Cargados al E-commerce: ${r.loaded}${r.failed ? ` · con observaciones: ${r.failed}` : ""}.`);
+      const r = await bulkSetOrderSku({ data: { orderIds: skuEditable.slice(0, 500).map(o => o.id), sku, alsoProduct: false } });
+      toast.success(`SKU «${sku}» puesto en ${r.updated} pedido(s). Cargados al E-commerce: ${r.loaded}${r.failed ? ` · con observaciones: ${r.failed}` : ""}.`);
       setSkuDialogOpen(false);
       setBulkSku("");
       queryClient.invalidateQueries({ queryKey: ["orders"] });
@@ -1365,15 +1366,15 @@ function OrdersPage() {
               </PopoverContent>
             </Popover>
 
-            {/* Con UN producto filtrado: cambiar el SKU de todos esos pedidos y cargarlos. */}
-            {productFilter && skuEditable.length > 0 && (
+            {/* Pedidos seleccionados: cambiarles el SKU (sin tocar el producto) y cargarlos. */}
+            {skuEditable.length > 0 && (
               <button
                 type="button"
                 onClick={() => setSkuDialogOpen(true)}
                 className="inline-flex h-10 items-center gap-2 rounded-full bg-gradient-to-r from-primary to-cyan-500 px-4 text-sm font-semibold text-primary-foreground shadow-md transition-all hover:-translate-y-0.5 hover:shadow-lg"
               >
                 <Tag className="h-4 w-4" />
-                Cambiar SKU ({skuEditable.length})
+                Cambiar SKU de seleccionados ({skuEditable.length})
               </button>
             )}
 
@@ -1393,7 +1394,7 @@ function OrdersPage() {
               <DialogHeader>
                 <DialogTitle>Cambiar SKU de {skuEditable.length} pedido(s)</DialogTitle>
                 <DialogDescription>
-                  Producto: <b>{productFilter}</b>{cityFilter.length ? ` · ${cityFilter.join(", ")}` : ""}. Solo se cambian los pedidos pendientes que todavía no están cargados; después se cargan al E-commerce.
+                  Se cambia el SKU solo en los pedidos que seleccionaste (pendientes y sin cargar). El SKU del producto NO cambia. Después se cargan al E-commerce.
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-3">
@@ -1401,10 +1402,6 @@ function OrdersPage() {
                   <Label>SKU nuevo</Label>
                   <Input autoFocus placeholder="Ej. Cuchillo Pelador con Manga de Madera-130022" value={bulkSku} onChange={(e) => setBulkSku(e.target.value)} />
                 </div>
-                <label className="flex items-center gap-2 text-sm">
-                  <Checkbox checked={bulkSkuProduct} onCheckedChange={(v) => setBulkSkuProduct(Boolean(v))} />
-                  Guardar también este SKU en el producto (para los pedidos nuevos)
-                </label>
               </div>
               <DialogFooter>
                 <Button variant="outline" onClick={() => setSkuDialogOpen(false)}>Cancelar</Button>
