@@ -107,11 +107,8 @@ export const retryAfterProductSkuSave = createServerFn({method:"POST"})
     if (error || !product) throw new Error("Producto no encontrado");
     if (!isAdmin && product.workspace_id!==profile.workspace_id) throw new Error("Acceso denegado");
     if (String(product.sku??"").trim()!==data.sku) throw new Error("SKU no coincide con el catálogo");
-    const {data:workspace}=await supabaseAdmin.from("workspaces")
-      .select("dcanp_auto_import,dcanp_verified_at,dcanp_email" as never)
-      .eq("id",product.workspace_id).single();
-    if (!(workspace as any)?.dcanp_auto_import || !(workspace as any)?.dcanp_verified_at || !(workspace as any)?.dcanp_email)
-      return {enabled:false,updated:0,sent:0,loaded:0,failed:0};
+    // El SKU se completa en TODOS los pedidos pendientes de este producto (aunque la tienda
+    // no tenga la carga automática al E-commerce activada).
     // Repair stale SKU snapshots only on unsynced orders of this specific product.
     const {data:updated,error:updateError}=await supabaseAdmin.from("orders")
       .update({sku:data.sku} as never).eq("workspace_id",product.workspace_id)
@@ -138,6 +135,11 @@ export const retryAfterProductSkuSave = createServerFn({method:"POST"})
         .eq("product_id",product.id).in("order_id",batch);
       if(itemsError) throw itemsError;
     }
+    const {data:workspace}=await supabaseAdmin.from("workspaces")
+      .select("dcanp_auto_import,dcanp_verified_at,dcanp_email" as never)
+      .eq("id",product.workspace_id).single();
+    if (!(workspace as any)?.dcanp_auto_import || !(workspace as any)?.dcanp_verified_at || !(workspace as any)?.dcanp_email)
+      return {enabled:false,updated:(updated??[]).length,sent:0,loaded:0,failed:0};
     const {retryDcanpForProductSku}=await import("@/lib/dcanp-auto-import.server");
     const result=await retryDcanpForProductSku(product.workspace_id,product.id);
     return {...result,updated:(updated??[]).length};
