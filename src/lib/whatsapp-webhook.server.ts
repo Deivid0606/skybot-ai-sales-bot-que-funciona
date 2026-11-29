@@ -264,7 +264,11 @@ function referralOf(message: IncomingMessage): ReferralData {
     };
   }
 
-  const videoUrl = referral.video_url?.trim() || null;
+  // En anuncios con video, Meta manda en video_url el LINK de la publicación de Facebook (no el
+  // archivo): no se puede reproducir. Se usa la miniatura (imagen) y el link queda como «ver anuncio».
+  const rawVideo = referral.video_url?.trim() || null;
+  const videoIsFile = Boolean(rawVideo && (/fbcdn\.net|\.(?:mp4|mov|webm|m4v|3gp)(?:\?|$)/i.test(rawVideo)));
+  const videoUrl = videoIsFile ? rawVideo : null;
   const imageUrl =
     referral.image_url?.trim() ||
     referral.thumbnail_url?.trim() ||
@@ -272,16 +276,16 @@ function referralOf(message: IncomingMessage): ReferralData {
 
   const rawMediaType = referral.media_type?.trim().toLowerCase() || "";
   const mediaType: "image" | "video" | null =
-    videoUrl || rawMediaType.startsWith("video")
+    videoUrl
       ? "video"
-      : imageUrl || rawMediaType.startsWith("image")
-        ? "image"
+      : imageUrl || rawMediaType.startsWith("image") || rawMediaType.startsWith("video")
+        ? (imageUrl ? "image" : rawMediaType.startsWith("video") ? "video" : "image")
         : null;
 
   return {
     adId: referral.source_id?.trim() || null,
     adName: referral.headline?.trim() || null,
-    adUrl: referral.source_url?.trim() || null,
+    adUrl: referral.source_url?.trim() || (!videoIsFile ? rawVideo : null),
     mediaUrl: videoUrl ?? imageUrl,
     mediaType,
     ctwaClid: referral.ctwa_clid?.trim() || null,
@@ -1299,6 +1303,10 @@ async function processMessage(conn: Conn, profileName: string | null, message: I
 
   const media = mediaOf(message);
   const referral = referralOf(message);
+  // La imagen del anuncio que manda Meta vence en horas: se guarda una copia propia (pública).
+  if (referral.adId && referral.mediaUrl && referral.mediaType === "image" && /fbcdn\.net/i.test(referral.mediaUrl)) {
+    referral.mediaUrl = await persistAdImage(workspaceId, referral.adId, referral.mediaUrl).catch(() => referral.mediaUrl);
+  }
 
   const latitude =
     message.type === "location" && typeof message.location?.latitude === "number"
@@ -5438,7 +5446,50 @@ function enforceVerifiedCatalogPriceReply(args: {
  * cuando el cliente no lo nombra. 1) anuncio vinculado a un producto; 2) palabras clave del
  * catálogo en el título o copy del anuncio (un solo producto) → se vincula solo el anuncio.
  */
-async function productHintFromAd(workspaceId: string, ownerId: string, adId: string, referral: ReferralData): Promise<string> {
+/** Copia la imagen del anuncio a product-media (pública, no vence). Reutiliza la copia si ya existe. */
+async function persistAdImage(workspaceId: string, adId: string, url: string): Promise<string> {
+  const safeAd = adId.replace(/[^0-9A-Za-z_-]/g, "");
+  const path = `${workspaceId}/ads/${safeAd}.jpg`;
+  const { data: pub } = supabaseAdmin.storage.from("product-media").getPublicUrl(path);
+  const { data: existing } = await (supabaseAdmin as any).from("ads").select("media_url").eq("workspace_id", workspaceId).eq("ad_id", adId).maybeSingle();
+  if (existing?.media_url === pub.publicUrl) return pub.publicUrl;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) return url;
+    const bytes = await res.arrayBuffer();
+    if (bytes.byteLength < 500 || bytes.byteLength > 8 * 1024 * 1024) return url;
+    const { error } = await supabaseAdmin.storage.from("product-media")
+      .upload(path, new Uint8Array(bytes), { contentType: res.headers.get("content-type") || "image/jpeg", upsert: true });
+    if (error) return url;
+    await (supabaseAdmin as any).from("ads").update({ media_url: pub.publicUrl, media_type: "image" })
+      .eq("workspace_id", workspaceId).eq("ad_id", adId);
+    return pub.publicUrl;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Describe la imagen del anuncio con IA (para saber de qué producto es cuando el texto no alcanza). */
+async function describeAdImage(workspaceId: string, url: string): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) return "";
+    const bytes = await res.arrayBuffer();
+    if (bytes.byteLength < 500 || bytes.byteLength > 6 * 1024 * 1024) return "";
+    const { describeImage, toBase64 } = await import("@/lib/media-ai.server");
+    return String(await describeImage(toBase64(bytes), res.headers.get("content-type") || "image/jpeg", workspaceId) ?? "").slice(0, 600);
+  } catch {
+    return "";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function productHintFromAd(workspaceId: string, ownerId: string, adId: string, referral: ReferralData, imageText = ""): Promise<string> {
   try {
     const keywordsOf = async (productId: string) => {
       const { data } = await supabaseAdmin.from("product_keywords").select("keyword")
@@ -5458,6 +5509,12 @@ async function productHintFromAd(workspaceId: string, ownerId: string, adId: str
       const { data: convo } = await (supabaseAdmin as any).from("conversations").select("ad_name,ad_body")
         .eq("workspace_id", workspaceId).eq("ad_id", adId).not("ad_body", "is", null).limit(1).maybeSingle();
       adText = [convo?.ad_name, convo?.ad_body].filter(Boolean).join("\n");
+    }
+    if (imageText) adText = [adText, imageText].filter(Boolean).join("\n");
+    // Sin texto del anuncio: se mira la imagen del anuncio.
+    if (!adText.trim() && !imageText && referral.mediaUrl && referral.mediaType === "image") {
+      const seen = await describeAdImage(workspaceId, referral.mediaUrl);
+      return seen ? await productHintFromAd(workspaceId, ownerId, adId, referral, seen) : "";
     }
     if (!adText.trim()) return "";
     const norm = (v: string) => v.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[*_~]/g, " ");
@@ -5504,7 +5561,15 @@ async function productHintFromAd(workspaceId: string, ownerId: string, adId: str
     }
     const ranked = [...scores.entries()].sort((a, b) => b[1].score - a[1].score);
     // Gana solo con ventaja clara (el doble que el segundo); si están parejos, no se adivina.
-    if (!ranked.length || (ranked[1] && ranked[0][1].score < ranked[1][1].score * 2)) return "";
+    if (!ranked.length || (ranked[1] && ranked[0][1].score < ranked[1][1].score * 2)) {
+      // El texto no alcanzó: se mira la imagen del anuncio con IA (una sola vez por anuncio, porque
+      // si sale bien el anuncio queda vinculado al producto).
+      if (!imageText && referral.mediaUrl && referral.mediaType === "image") {
+        const seen = await describeAdImage(workspaceId, referral.mediaUrl);
+        if (seen) return await productHintFromAd(workspaceId, ownerId, adId, referral, seen);
+      }
+      return "";
+    }
     const [productId, { keyword }] = ranked[0];
     // Vincular el anuncio a ese producto (los próximos chats de este anuncio ya lo traen).
     await (supabaseAdmin as any).from("ads").upsert({

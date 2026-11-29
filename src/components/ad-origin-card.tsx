@@ -88,7 +88,12 @@ export function AdOriginCard({
     normalizeUrl(sourceUrl) ??
     buildMetaAdLibraryUrl(adId);
 
-  const isVideo = detectVideo(mediaUrl, mediaType);
+  // Un link a la publicación de Facebook no es un archivo: no se puede mostrar en el reproductor.
+  // Y las imágenes de Meta vencen en horas: si fallan, se muestra el aviso en vez del cuadro roto.
+  const [mediaBroken, setMediaBroken] = useState(false);
+  const isPostLink = Boolean(mediaUrl && /^https?:\/\/(?:www\.|m\.|web\.)?facebook\.com\//i.test(mediaUrl.trim()));
+  const shownMedia = !mediaBroken && !isPostLink ? mediaUrl : null;
+  const isVideo = detectVideo(shownMedia, mediaType);
 
   const openAd = () => {
     if (!targetUrl) return;
@@ -153,11 +158,12 @@ export function AdOriginCard({
 
       <div className="flex gap-3 p-3">
         <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-lg bg-muted">
-          {mediaUrl ? (
+          {shownMedia ? (
             isVideo ? (
               <>
                 <video
-                  src={mediaUrl}
+                  src={shownMedia}
+                  onError={() => setMediaBroken(true)}
                   controls
                   playsInline
                   preload="metadata"
@@ -173,7 +179,8 @@ export function AdOriginCard({
               </>
             ) : (
               <img
-                src={mediaUrl}
+                src={shownMedia}
+                onError={() => setMediaBroken(true)}
                 alt={
                   title
                     ? `Anuncio ${title}`
@@ -185,10 +192,21 @@ export function AdOriginCard({
             )
           ) : (
             <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-muted-foreground">
-              <ImageOff className="h-6 w-6" />
-              <span className="text-[10px]">
-                Sin multimedia
-              </span>
+              {isPostLink || (mediaBroken && /video/i.test(mediaType ?? "")) ? (
+                <>
+                  <Play className="h-6 w-6" />
+                  <span className="px-1 text-center text-[10px] leading-tight">
+                    Video del anuncio · tocá para verlo en Meta
+                  </span>
+                </>
+              ) : (
+                <>
+                  <ImageOff className="h-6 w-6" />
+                  <span className="text-[10px]">
+                    {mediaBroken ? "Imagen vencida" : "Sin multimedia"}
+                  </span>
+                </>
+              )}
             </div>
           )}
         </div>
