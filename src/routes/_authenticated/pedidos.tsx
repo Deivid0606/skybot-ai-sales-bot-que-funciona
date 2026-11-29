@@ -479,6 +479,13 @@ function OrdersPage() {
     return [...map.values()].sort((a, b) => b.orders - a.orders || b.total - a.total);
   }, [ordersInDateRange]);
   const productOrdersTotal = productStats.reduce((sum, row) => sum + row.orders, 0);
+  // Lista del selector «Producto»: todos los productos que tienen pedidos (de cualquier fecha).
+  const productOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const order of orders ?? []) names.add(productKey(order));
+    if (productFilter) names.add(productFilter);
+    return [...names].sort((a, b) => a.localeCompare(b, "es"));
+  }, [orders, productFilter]);
 
   /**
    * ============================================================
@@ -1243,6 +1250,24 @@ function OrdersPage() {
                     </SelectItem>
                   ),
                 )}
+              </SelectContent>
+            </Select>
+
+            {/* Filtro por producto (todos los productos con pedidos cargados). */}
+            <Select
+              value={productFilter ?? "__todos"}
+              onValueChange={(value) => setProductFilter(value === "__todos" ? null : value)}
+            >
+              <SelectTrigger className="w-64">
+                <SelectValue placeholder="Todos los productos" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__todos">Todos los productos</SelectItem>
+                {productOptions.map((name) => (
+                  <SelectItem key={name} value={name}>
+                    {name}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
