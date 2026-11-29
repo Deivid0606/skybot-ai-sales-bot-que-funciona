@@ -165,7 +165,7 @@ export function OrderEditDialog({ order, open, onOpenChange }: Props) {
           product_title: valid.length === 1 ? first.title.trim() : valid.map(l => l.title.trim()).join(" + "),
           sku: first.sku.trim() || null,
           quantity,
-          unit_price: valid.length === 1 ? Number(first.price) : null,
+          unit_price: valid.length === 1 ? Number(first.price) : Math.round(total / Math.max(1, quantity)),
           price: valid.length === 1 ? Number(first.price) : total,
           total,
           payment_method: form.payment_method,
