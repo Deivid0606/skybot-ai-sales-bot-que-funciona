@@ -5613,6 +5613,17 @@ async function sendCatalogByKeyword(args: {
 
   let match: Row | null = null;
 
+  // Puntaje por producto: palabras clave que aparecen (peso 1) + palabras del NOMBRE del producto
+  // (peso 0,75), aceptando plural y palabras pegadas («cuchilloque»). Caso real MEGA TODO: «el
+  // cuchillo que tiene mango de madera…» mandaba la cera RoyalBee porque «madera» era su palabra clave.
+  const tokens = haystack.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const STOP = new Set(["con", "para", "de", "del", "la", "el", "los", "las", "pro", "unidad", "unidades", "multifuncion", "multiuso"]);
+  // Devuelve el largo de la coincidencia (0 = no aparece). El plural vale como el singular.
+  const nameHit = (word: string) => tokens.some(t => t === word || (word.length >= 5 && t.startsWith(word) && t.length - word.length <= 4))
+    ? word.replace(/s$/, "").length
+    : tokens.some(t => (word.endsWith("s") && t === word.slice(0, -1)) || (t.endsWith("s") && t.slice(0, -1) === word)) ? word.replace(/s$/, "").length : 0;
+  const scores = new Map<string, { row: Row; score: number; kw: number }>();
+  const countedKeywords = new Set<string>();
   for (const row of keywords as Row[]) {
     if (!row.products || row.products.is_active === false) {
       continue;
@@ -5628,12 +5639,26 @@ async function sendCatalogByKeyword(args: {
       "u",
     );
 
-    if (
-      expression.test(haystack) &&
-      (!match || keyword.length > normalize(match.keyword ?? "").length)
-    ) {
-      match = row;
+    const entry = scores.get(row.products.id) ?? { row, score: 0, kw: 0 };
+    const seenKey = `${row.products.id}|${keyword}`;
+    if (!countedKeywords.has(seenKey) && expression.test(haystack)) {
+      countedKeywords.add(seenKey);
+      entry.score += keyword.length;
+      if (keyword.length > entry.kw) { entry.kw = keyword.length; entry.row = row; }
     }
+    scores.set(row.products.id, entry);
+  }
+  for (const entry of scores.values()) {
+    const words = [...new Set(normalize(String(entry.row.products?.name ?? "")).split(/[^\p{L}\p{N}]+/u)
+      .filter(w => w.length >= 4 && !STOP.has(w) && !/^\d+$/.test(w)))];
+    for (const w of words) entry.score += nameHit(w) * 0.75;
+  }
+  const ranked = [...scores.values()].filter(e => e.score > 0).sort((a, b) => b.score - a.score || b.kw - a.kw);
+  // Empate sin ninguna palabra clave que desempate: no se adivina (la IA pregunta cuál).
+  // Solo por nombre (sin palabra clave) hace falta una coincidencia fuerte («cuchillo»), no «panel».
+  if (ranked.length && !(ranked[1] && ranked[0].score === ranked[1].score && ranked[0].kw === ranked[1].kw) &&
+      (ranked[0].kw > 0 || ranked[0].score >= 6)) {
+    match = ranked[0].row;
   }
 
   if (!match?.products) return null;
