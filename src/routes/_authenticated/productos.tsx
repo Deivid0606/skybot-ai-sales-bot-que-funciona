@@ -387,26 +387,23 @@ function ProductsPage() {
           if (error) throw error;
         }
       }
-      // Do not make the catalog save fail when the external importer is unavailable.
-      // A corrected SKU must trigger the retry immediately, not await the cron.
-      let retryResult: { enabled:boolean; updated:number; sent:number; loaded:number; failed:number } | null = null;
-      let retryError: string | null = null;
-      if (shouldRetrySku && productId && payload.sku) {
-        try {
-          retryResult = await retryAfterProductSkuSave({data:{productId,sku:payload.sku}});
-        } catch (e) {
-          retryError = e instanceof Error ? e.message : "No se pudo ejecutar el reintento";
-        }
-      }
-      return {productId,retryResult,retryError,shouldRetrySku};
+      // La carga al E-commerce puede tardar (lo que tarde DCANP en responder): NO se espera acá.
+      // El producto se guarda y se cierra al toque; la carga sigue de fondo con su propio aviso.
+      return {productId,sku:payload.sku,shouldRetrySku};
     },
-    onSuccess: ({retryResult,retryError,shouldRetrySku}) => {
-      if (retryError) toast.warning("SKU guardado, pero no se pudo reintentar la carga automática: "+retryError);
-      else if (shouldRetrySku && retryResult?.enabled)
-        toast.success(`SKU guardado en ${retryResult.updated} pedido(s). Carga al E-commerce: ${retryResult.loaded} cargado(s), ${retryResult.failed} con observaciones.`);
-      else if (shouldRetrySku && retryResult && !retryResult.enabled)
-        toast.success(retryResult.updated ? `Producto guardado. SKU agregado a ${retryResult.updated} pedido(s) pendiente(s).` : "Producto guardado");
-      else toast.success("Producto guardado");
+    onSuccess: ({productId,sku,shouldRetrySku}) => {
+      toast.success("Producto guardado");
+      if (shouldRetrySku && productId && sku) {
+        toast.promise(retryAfterProductSkuSave({data:{productId,sku}}), {
+          loading: "Cargando al E-commerce los pedidos pendientes de este producto…",
+          success: (r) => !r.enabled
+            ? (r.updated ? `SKU agregado a ${r.updated} pedido(s). Esta tienda no tiene la carga automática: cargalos con el botón de Pedidos.` : "No había pedidos pendientes de este producto.")
+            : r.updated || r.loaded || r.failed
+              ? `SKU en ${r.updated} pedido(s). Cargados al E-commerce: ${r.loaded}${r.failed ? ` · con observaciones: ${r.failed}` : ""}.`
+              : "No había pedidos pendientes de este producto para cargar.",
+          error: (e) => "SKU guardado, pero la carga al E-commerce falló: " + (e instanceof Error ? e.message : "error desconocido"),
+        });
+      }
       queryClient.invalidateQueries({queryKey:["product-sharing",workspaceId]});
       setOpen(false);
       setForm(createEmptyForm());
