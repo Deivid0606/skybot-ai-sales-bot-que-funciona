@@ -3092,6 +3092,10 @@ ${expectedReceiptTotal !== null && documentedReceiptTotal > expectedReceiptTotal
       const nameContextOk = (value: string) => {
         const found = messageFor(value); if (!found) return false;
         const target = normalizeIntentText(value);
+        // «Cesar Samaniego 1351 c/ Presbítero León»: si al «nombre» le sigue el número de casa o un
+        // cruce (c/, casi, esq.), es una CALLE con nombre de persona, no el nombre del cliente.
+        const escapedTarget = target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        if (new RegExp(`${escapedTarget}\\s*(?:n[o°º.]*\\s*)?\\d|${escapedTarget}\\s+(?:c\\s*/|c\\s|casi\\b|esq|entre\\b)`).test(found.msg)) return false;
         const explicit = /\b(?:me llamo|mi nombre es|mi nombre|soy|a nombre de|nombre y apellido|nombre)\b/.test(found.msg) ||
           new RegExp(`${target.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+(?:me llamo|es mi nombre)`).test(found.msg);
         const answersAsk = /\b(?:nombre|apellido|como te llamas|quien (?:lo )?recibe)\b/.test(found.prevAsk) &&
