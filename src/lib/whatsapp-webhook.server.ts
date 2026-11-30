@@ -2106,7 +2106,7 @@ async function processMessage(conn: Conn, profileName: string | null, message: I
     workspaceId, ownerId, conversationId: conversation.id, adId: attributedAdId, conn, phone, text: body, identifyOnly: true,
   }) : null;
   const catalogResult = isReceiptMedia || multiProductInquiry ? null : await sendCatalogByKeyword({
-    workspaceId, ownerId, conversationId: conversation.id,
+    workspaceId, ownerId, conversationId: conversation.id, currentProductId: conversation.product_id,
     adId: attributedAdId, conn, phone, text: adProductHint && !customerProduct ? adProductHint : body,
   });
   if (catalogResult?.productId && catalogResult.productId !== conversation.product_id) {
@@ -5640,6 +5640,8 @@ async function sendCatalogByKeyword(args: {
   cityFirst?: boolean;
   identifyOnly?: boolean;
   emergency?: boolean;
+  /** Producto que ya se está vendiendo en el chat (para no cambiarlo por una palabra suelta). */
+  currentProductId?: string | null;
 }): Promise<CatalogKeywordResult | null> {
   const raw = (args.text ?? "").toLowerCase().trim();
   if (!raw) return null;
@@ -5728,6 +5730,17 @@ async function sendCatalogByKeyword(args: {
   if (ranked.length && !(ranked[1] && ranked[0].score === ranked[1].score && ranked[0].kw === ranked[1].kw) &&
       (ranked[0].kw > 0 || ranked[0].score >= 6)) {
     match = ranked[0].row;
+  }
+  // Ya hay un producto en la charla: solo se cambia a OTRO si el cliente lo NOMBRA («quiero el
+  // cepillo»), no por una palabra de característica («¿qué batería usa?» preguntando por la
+  // cámara cambiaba al cepillo, que tenía «bateria» como palabra clave). «No quiero el cepillo»
+  // tampoco cuenta.
+  if (match?.products && args.currentProductId && match.products.id !== args.currentProductId) {
+    const nameWords = [...new Set(normalize(String(match.products.name ?? "")).split(/[^\p{L}\p{N}]+/u)
+      .filter(w => w.length >= 4 && !STOP.has(w) && !/^\d+$/.test(w)))];
+    const named = nameWords.some(w => nameHit(w) > 0);
+    const negated = nameWords.some(w => new RegExp(`\\bno\\s+(?:quiero|me\\s+interesa|necesito|busco)\\s+(?:el|la|los|las|un|una)?\\s*${w}`).test(haystack));
+    if (!named || negated) match = null;
   }
 
   if (!match?.products) return null;
