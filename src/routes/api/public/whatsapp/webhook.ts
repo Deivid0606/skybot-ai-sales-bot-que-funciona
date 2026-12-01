@@ -166,7 +166,15 @@ export const Route = createFileRoute("/api/public/whatsapp/webhook")({
 
           // Opt-in rollout: keep the existing handler available until the
           // database migration and the cron worker have both been verified.
-          if (process.env.BOTSKY_WEBHOOK_QUEUE_ENABLED === "1") {
+          const canaryPhoneId = process.env.BOTSKY_WEBHOOK_QUEUE_CANARY_PHONE_ID?.trim();
+          const incomingPhoneIds = (Array.isArray(payload?.entry) ? payload.entry : [])
+            .flatMap((entry: any) => Array.isArray(entry?.changes) ? entry.changes : [])
+            .filter((change: any) => Array.isArray(change?.value?.messages) && change.value.messages.length > 0)
+            .map((change: any) => String(change.value?.metadata?.phone_number_id ?? ""));
+          const queueEnabled = process.env.BOTSKY_WEBHOOK_QUEUE_ENABLED === "1" &&
+            incomingPhoneIds.length > 0 &&
+            (!canaryPhoneId || incomingPhoneIds.every((id: string) => id === canaryPhoneId));
+          if (queueEnabled) {
             try {
               const { enqueueWhatsAppWebhook } = await import("@/lib/whatsapp-queue.server");
               await enqueueWhatsAppWebhook(payload);
