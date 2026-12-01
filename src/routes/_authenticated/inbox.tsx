@@ -990,9 +990,13 @@ function InboxPage() {
     let listTimer: ReturnType<typeof setTimeout> | null = null;
     let scanTimer: ReturnType<typeof setTimeout> | null = null;
     const refreshLists = () => {
+      // Las pestañas ocultas no deben seguir generando consultas pesadas.
+      // React Query actualizará los datos al volver a la pestaña.
+      if (document.visibilityState === "hidden") return;
       // El escaneo por fecha es más pesado: como máximo una vez cada 20 s.
       if (!scanTimer) scanTimer = setTimeout(() => {
         scanTimer = null;
+        if (document.visibilityState === "hidden") return;
         queryClient.invalidateQueries({ queryKey: ["inbox-conversation-ids-by-message-date"] });
         queryClient.invalidateQueries({ queryKey: ["inbox-conversations-by-message-date"] });
       }, 20000);
