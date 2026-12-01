@@ -43,7 +43,7 @@ begin
   where status='processing' and leased_until < now();
   -- Keep Vercel concurrency bounded when calls run longer than cron cadence.
   if (select count(*) from public.botsky_webhook_jobs
-      where status='processing' and leased_until>now()) >= 6 then
+      where status='processing' and leased_until>now()) >= 12 then
     return;
   end if;
   return query
@@ -65,8 +65,8 @@ begin
       order by q.phone_number_id,q.sender_phone,q.created_at,q.id
     ),
     selected as (
-      select id from candidates order by created_at,id limit least(greatest(p_limit,1),3,
-        6-(select count(*) from public.botsky_webhook_jobs
+      select id from candidates order by created_at,id limit least(greatest(p_limit,1),4,
+        12-(select count(*) from public.botsky_webhook_jobs
            where status='processing' and leased_until>now()))
     )
     update public.botsky_webhook_jobs target
