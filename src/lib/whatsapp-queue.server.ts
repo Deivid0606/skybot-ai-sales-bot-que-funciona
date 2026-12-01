@@ -64,9 +64,9 @@ type WebhookJob = {
   attempts: number;
 };
 
-export async function processWhatsAppQueueBatch() {
+async function processWhatsAppQueueOnce() {
   const { data, error } = await (supabaseAdmin as any)
-    .rpc("botsky_claim_webhook_jobs", { p_limit: 2 });
+    .rpc("botsky_claim_webhook_jobs", { p_limit: 4 });
   if (error) throw error;
 
   const jobs = (data ?? []) as WebhookJob[];
@@ -109,4 +109,23 @@ export async function processWhatsAppQueueBatch() {
   const completed = results.filter(item => item.status === "fulfilled" && item.value.status === "done").length;
   const failed = results.filter(item => item.status === "rejected").length;
   return { claimed: jobs.length, completed, failed };
+}
+
+/**
+ * Drain in bounded batches. One invocation can work through several messages
+ * instead of leaving high-traffic stores with a multi-hour backlog.
+ * The database caps total active leases across overlapping cron invocations.
+ */
+export async function processWhatsAppQueueBatch() {
+  const start = Date.now();
+  const totals = { claimed: 0, completed: 0, failed: 0, rounds: 0 };
+  while (Date.now() - start < 150_000 && totals.rounds < 20) {
+    const round = await processWhatsAppQueueOnce();
+    totals.rounds += 1;
+    totals.claimed += round.claimed;
+    totals.completed += round.completed;
+    totals.failed += round.failed;
+    if (round.claimed === 0 || round.failed > 0) break;
+  }
+  return totals;
 }
