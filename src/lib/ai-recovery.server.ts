@@ -16,8 +16,8 @@ import type { SaleState } from "@/lib/rule-sales.server";
  * - skips manual code testing and shops which disabled recovery
  */
 const SERVICE_WINDOW_MS = 23 * 60 * 60 * 1000;
-const CLAIM_LIMIT = 4;
-const AI_RECOVERY_BATCH_LIMIT = 2;
+const CLAIM_LIMIT = 16;
+const AI_RECOVERY_BATCH_LIMIT = 8;
 
 function isFalseConfirmation(text: string) {
   return /(?:pedido|compra)\s+(?:ya\s+)?(?:confirmad|registrad)|(?:✅\s*)?PEDIDO CONFIRMADO|\bBS-[A-F0-9]{6,}|pago\s+(?:acreditad|confirmad|verificad)|recibimos\s+tu\s+dinero|(?:tu|su)\s+pedido\s+(?:ya\s+)?(?:qued[oó]|est[aá])\s+(?:listo|confirmado|registrado)/i.test(text);
