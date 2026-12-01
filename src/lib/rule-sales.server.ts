@@ -820,6 +820,15 @@ export function advanceRuleSale(ctx:AiContext, text:string, existing:SaleState={
   text = measureWordsToDigits(text)
     // «Quiero solo una vez», «pedí dos veces»: hablan de cuántas veces pidió, no de unidades.
     .replace(/\b(?:un|una|dos|tres|cuatro|cinco|\d{1,2})\s+(?:vez|veces)\b/gi, " ");
+  // «Dos cajas de 100 unidades», «2 paquetes de 50 parches»: el número que cuenta es el de
+  // CAJAS (2), no lo que trae cada caja (caso real: quedó «100 unidades» y ₲ 6.995.000).
+  {
+    const words: Record<string, string> = { un: "1", una: "1", uno: "1", dos: "2", tres: "3", cuatro: "4", cinco: "5", seis: "6" };
+    text = text.replace(/\b(\d{1,2}|una?|uno|dos|tres|cuatro|cinco|seis)\s+(caj(?:a|as|ita|itas)|paquetes?|packs?|bolsas?|sobres?|kits?|juegos?|sets?|frascos?|tubos?|rollos?)\s+(?:de|con|x)\s+\d{2,4}\s*(?:unidades?|u\b|parches?|piezas?|pzs?|tiras?|cintas?)?/gi,
+      (_m, n: string) => `${words[n.toLowerCase()] ?? n} unidades `);
+  }
+  // Una cantidad absurda que quedó guardada no puede trabar el chat: se descarta y se vuelve a preguntar.
+  if (Number(existing.quantity) > 50) existing = { ...existing, quantity: null, optionId: null, cartLines: undefined, awaiting: "variant" };
   // Audios: la transcripción suele confundir «litros» con «libros».
   if (/\blibros?\b/i.test(text) && ctx.products.some(p=>/litro/i.test(JSON.stringify(p)))) {
     text = text.replace(/\blibro(s?)\b/gi, "litro$1");
