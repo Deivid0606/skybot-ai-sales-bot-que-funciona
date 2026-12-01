@@ -164,6 +164,20 @@ export const Route = createFileRoute("/api/public/whatsapp/webhook")({
             return textResponse("ok", 200);
           }
 
+          // Opt-in rollout: keep the existing handler available until the
+          // database migration and the cron worker have both been verified.
+          if (process.env.BOTSKY_WEBHOOK_QUEUE_ENABLED === "1") {
+            try {
+              const { enqueueWhatsAppWebhook } = await import("@/lib/whatsapp-queue.server");
+              await enqueueWhatsAppWebhook(payload);
+              // Only acknowledge after durable storage succeeds.
+              return textResponse("ok", 200);
+            } catch (error) {
+              console.error("[BOT_SKY_QUEUE_ENQUEUE_FAILED]", error);
+              return textResponse("Temporary webhook error", 503, { "Retry-After": "15" });
+            }
+          }
+
           const { handleWhatsAppWebhook } = await import(
             "@/lib/whatsapp-webhook.server"
           );
