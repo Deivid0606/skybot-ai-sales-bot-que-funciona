@@ -752,45 +752,23 @@ function InboxPage() {
       const empty = { ids: [] as string[], lastOrigin: {} as Record<string, string>, lastCustomerText: {} as Record<string, string> };
       if (!range) return empty;
 
-      const conversationIds = new Set<string>();
-      // En la MISMA lectura: origen de la última respuesta y último mensaje del
-      // cliente por chat (antes eran 2 consultas por cada conversación).
+      // Una sola consulta en la base: último mensaje (y último del cliente) por
+      // chat. Antes se leían TODOS los mensajes del día con OFFSET cada 2 s y
+      // eso saturaba la base de datos (el bot dejaba de responder).
       const lastOrigin: Record<string, string> = {};
       const lastCustomerText: Record<string, string> = {};
-      const pageSize = 1000;
-      let page = 0;
-
-      // Pagina todos los mensajes del período para no perder resultados por
-      // el límite de 1000 filas de Supabase.
-      while (true) {
-        const from = page * pageSize;
-        const to = from + pageSize - 1;
-
-        const { data, error } = await supabase
-          .from("messages")
-          .select("id, conversation_id, created_at, sender, direction, response_origin, body")
-          .eq("workspace_id", workspaceId!)
-          .gte("created_at", range.start)
-          .lt("created_at", range.endExclusive)
-          .not("conversation_id", "is", null)
-          .order("created_at", { ascending: true })
-          .order("id", { ascending: true })
-          .range(from, to);
-
-        if (error) throw error;
-
-        type ScanRow = { conversation_id: string | null; direction: string | null; sender: string | null; response_origin: string | null; body: string | null };
-        for (const message of (data ?? []) as unknown as ScanRow[]) {
-          if (message.conversation_id) {
-            conversationIds.add(message.conversation_id);
-            // Orden ascendente: el último que se ve es el más reciente.
-            lastOrigin[message.conversation_id] = getResponseOrigin(message);
-            if (message.direction === "inbound") lastCustomerText[message.conversation_id] = message.body ?? "";
-          }
-        }
-
-        if (!data || data.length < pageSize) break;
-        page += 1;
+      const { data, error } = await (supabase as any).rpc("inbox_date_scan", {
+        p_workspace_id: workspaceId!,
+        p_start: range.start,
+        p_end: range.endExclusive,
+      });
+      if (error) throw error;
+      type ScanRow = { conversation_id: string; last_direction: string | null; last_sender: string | null; last_response_origin: string | null; last_customer_text: string | null };
+      const conversationIds = new Set<string>();
+      for (const row of (data ?? []) as ScanRow[]) {
+        conversationIds.add(row.conversation_id);
+        lastOrigin[row.conversation_id] = getResponseOrigin({ direction: row.last_direction, sender: row.last_sender, response_origin: row.last_response_origin });
+        if (row.last_customer_text !== null) lastCustomerText[row.conversation_id] = row.last_customer_text;
       }
 
       return { ids: Array.from(conversationIds), lastOrigin, lastCustomerText };
@@ -1008,16 +986,21 @@ function InboxPage() {
   useEffect(() => {
     if (!workspaceId) return;
     // Agrupar ráfagas: el bot genera muchos cambios seguidos (mensaje nuevo,
-    // enviado, entregado, leído). Recargar las listas una vez cada 2 s como máximo.
+    // enviado, entregado, leído). Recargar las listas una vez cada 3 s como máximo.
     let listTimer: ReturnType<typeof setTimeout> | null = null;
+    let scanTimer: ReturnType<typeof setTimeout> | null = null;
     const refreshLists = () => {
+      // El escaneo por fecha es más pesado: como máximo una vez cada 20 s.
+      if (!scanTimer) scanTimer = setTimeout(() => {
+        scanTimer = null;
+        queryClient.invalidateQueries({ queryKey: ["inbox-conversation-ids-by-message-date"] });
+        queryClient.invalidateQueries({ queryKey: ["inbox-conversations-by-message-date"] });
+      }, 20000);
       if (listTimer) return;
       listTimer = setTimeout(() => {
         listTimer = null;
         queryClient.invalidateQueries({ queryKey: ["conversations"] });
-        queryClient.invalidateQueries({ queryKey: ["inbox-conversation-ids-by-message-date"] });
-        queryClient.invalidateQueries({ queryKey: ["inbox-conversations-by-message-date"] });
-      }, 2000);
+      }, 3000);
     };
     const filter = `workspace_id=eq.${workspaceId}`;
     const channel = supabase
@@ -1034,6 +1017,7 @@ function InboxPage() {
       .subscribe();
     return () => {
       if (listTimer) clearTimeout(listTimer);
+      if (scanTimer) clearTimeout(scanTimer);
       supabase.removeChannel(channel);
     };
   }, [workspaceId, queryClient]);
