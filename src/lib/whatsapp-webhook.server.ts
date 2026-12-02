@@ -4892,7 +4892,9 @@ export async function createOrderFromAi(args: {
       total = selectedPrice.price * requestedQuantity;
       unitPrice = selectedPrice.price;
     } else {
-      if (requestedQuantity !== unitsPerPack) {
+      // «1» con una promo de varias unidades (2x1, 3x2…) es UNA promoción:
+      // el cliente eligió el paquete, no una unidad suelta.
+      if (requestedQuantity !== unitsPerPack && requestedQuantity !== 1) {
         throw new Error(`Cantidad ${requestedQuantity} incompatible con la promoción ${selectedPrice.label} (${unitsPerPack} unidades)`);
       }
       quantity = unitsPerPack;
