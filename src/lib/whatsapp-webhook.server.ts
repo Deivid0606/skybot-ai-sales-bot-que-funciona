@@ -5740,9 +5740,20 @@ async function sendCatalogByKeyword(args: {
   if (match?.products && args.currentProductId && match.products.id !== args.currentProductId) {
     const nameWords = [...new Set(normalize(String(match.products.name ?? "")).split(/[^\p{L}\p{N}]+/u)
       .filter(w => w.length >= 4 && !STOP.has(w) && !/^\d+$/.test(w)))];
-    const named = nameWords.some(w => nameHit(w) > 0);
+    const hitWords = nameWords.filter(w => nameHit(w) > 0);
     const negated = nameWords.some(w => new RegExp(`\\bno\\s+(?:quiero|me\\s+interesa|necesito|busco)\\s+(?:el|la|los|las|un|una)?\\s*${w}`).test(haystack));
-    if (!named || negated) match = null;
+    // La palabra también describe el producto ACTUAL (su nombre o su anuncio): el cliente habla del
+    // mismo producto. Caso real MEGA TODO: «el cortador de verduras» con el Cuchillo Pelador (cuyo
+    // anuncio dice «Cortador Multifuncional de Verduras») pasaba al Adaptador Cortador para Taladro.
+    let describesCurrent = false;
+    if (hitWords.length && !negated) {
+      const { data: current } = await supabaseAdmin.from("products").select("name, sales_copy")
+        .eq("workspace_id", args.workspaceId).eq("id", args.currentProductId).maybeSingle();
+      const currentText = normalize(`${current?.name ?? ""} ${current?.sales_copy ?? ""}`);
+      const currentTokens = new Set(currentText.split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+      describesCurrent = hitWords.every(w => currentTokens.has(w) || currentTokens.has(`${w}s`) || currentTokens.has(w.replace(/s$/, "")));
+    }
+    if (!hitWords.length || negated || describesCurrent) match = null;
   }
 
   if (!match?.products) return null;
