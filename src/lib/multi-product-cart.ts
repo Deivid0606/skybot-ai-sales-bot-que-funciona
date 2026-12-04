@@ -12,7 +12,7 @@ const norm=(value:string)=>value.toLowerCase().normalize("NFD").replace(/[\u0300
   .replace(/[^a-z0-9\s]/g," ")
   // Variantes coloquiales equivalentes; no sustituir productos distintos.
   .replace(/\bcuchillas?\b/g,"cuchillo")
-  .replace(/\splumeros?\b/g," plumero")
+  .replace(/\bplumeros?\b/g,"plumero")
   .replace(/\s+/g," ").trim();
 const ignored=new Set(["quiero","quisiera","llevo","dame","pedir","comprar","necesito","tambien","agrega",
   "sumale","otro","otra","unos","unas","para","por","favor","con","del","las","los","una","uno","el","la",
