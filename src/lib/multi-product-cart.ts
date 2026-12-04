@@ -39,13 +39,13 @@ function productScore(segment:string,product:ProductForCart):number{
   const coreName=product.name.split(/\s[–—-]\s|[|,:(]/)[0];
   const nameTerms=tokens([coreName]).map(singular);
   if(!words.length||(!keywordTerms.length&&!nameTerms.length))return 0;
-  const found=words.filter(w=>keywordTerms.some(t=>closeToken(w,t))||nameTerms.includes(singular(w)));
+  const found=words.filter(w=>keywordTerms.some(t=>closeToken(w,t))||nameTerms.includes(singular(w))||nameTerms.some(t=>closeToken(w,t)));
   return found.length;
 }
-const wordsToNumber:Record<string,number>={un:1,uno:1,una:1,dos:2,tres:3,cuatro:4,cinco:5};
+const wordsToNumber:Record<string,number>={un:1,uno:1,una:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10};
 function requestedCount(text:string):number{
   const n=norm(text);
-  const match=n.match(/\b(\d{1,2}|un|uno|una|dos|tres|cuatro|cinco)\s+(?:cajas?|packs?|combos?|unidades?|cepillos?|bases?)\b/)
+  const match=n.match(/\b(\d{1,2}|un|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\s+(?:cajas?|packs?|combos?|unidades?|cepillos?|bases?)\b/)
     ?? n.match(/^\s*(\d{1,2}|un|uno|una|dos|tres|cuatro|cinco)\s+/);
   if(!match)return 1;
   const count=wordsToNumber[match[1]]??Number(match[1]);
@@ -80,7 +80,7 @@ export function resolveExplicitMultiProductCart(message:string,products:ProductF
   if(!/\b(?:quiero|quisiera|llevo|llevare|comprar|pedir|agrega|agregame|sumale|tambien|necesito)\b/.test(n))
     return null;
   const pieces=message.split(/\s+y\s+|\s*\+\s*/i).map(s=>s.trim()).filter(Boolean);
-  if(pieces.length<2||pieces.length>6)return null;
+  if(pieces.length<2||pieces.length>10)return null;
   const result:MultiProductLine[]=[];
   for(const part of pieces){
     const scores=products.map(p=>({p,score:productScore(part,p)})).filter(x=>x.score>0)
