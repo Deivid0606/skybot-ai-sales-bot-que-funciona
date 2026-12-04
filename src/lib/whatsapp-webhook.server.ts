@@ -335,6 +335,19 @@ function isNewPurchaseIntent(text: string, hasReferral: boolean) {
     "deseo pedir",
     "necesito otro",
     "necesito otra",
+    "tambien quiero",
+    "tambien voy a querer",
+    "voy a querer tambien",
+    "quiero tambien",
+    "quiero agregar",
+    "quiero sumar",
+    "agregame el",
+    "agregame la",
+    "sumale el",
+    "sumale la",
+    "lo agrego",
+    "la agrego",
+    "llevo tambien",
   ];
 
   if (phrases.some((phrase) => normalized.includes(phrase))) return true;
@@ -343,6 +356,8 @@ function isNewPurchaseIntent(text: string, hasReferral: boolean) {
   // Excluir postventa antes de interpretar «pedido» o «precio» como compra.
   const postSale = /\b(?:mi pedido|mis pedidos|pedido anterior|pedido que hice|mi compra|mi entrega|mi envio|mi paquete|seguimiento|guia|reclamo|devolucion|reembolso|cuando llega|donde esta|no llego|garantia de mi|cambiar mi pedido)\b/.test(normalized);
   if (postSale) return false;
+  // "Voy a querer también" después de mostrar un producto es intención
+  // explícita de una nueva compra, no un simple agradecimiento.
   return /\b(?:me interesa|estoy interesado|estoy interesada|precio|precios|cuanto cuesta|cuanto sale|cuanto vale|que precio tiene|a cuanto|quiero el|quiero la|quisiera el|quisiera la|tenes el|tienen el|tenes la|tienen la)\b/.test(normalized);
 }
 
