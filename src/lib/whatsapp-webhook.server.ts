@@ -3940,9 +3940,9 @@ ${expectedReceiptTotal !== null && documentedReceiptTotal > expectedReceiptTotal
       // La numeración es opcional y se solicita DESPUÉS de registrar el pedido:
       // nunca frena la venta ni convierte un GPS correcto en dirección inválida.
       const needsHouseNumber = !isAdvance &&
-        !/\\b(?:n[úu]mero|nro|n[°º]|casa)\\s*[:#-]?\\s*\\d{1,6}\\b/i.test(String(savedConfirmationOrder.street??""));
+        !/\b(?:numero|número|nro|n[°º]|casa)\s*[:#-]?\s*\d{1,6}\b/i.test(String(savedConfirmationOrder.street??""));
       const finalConfirmationText = needsHouseNumber
-        ? confirmationText + "\\n\\n🏠 ¿Tu casa tiene número? Pasame el número; si no tiene, decime «sin número» y una referencia (portón, esquina o negocio cercano), así llega directo el delivery."
+        ? confirmationText + "\n\n🏠 ¿Tu casa tiene número? Pasame el número; si no tiene, decime «sin número» y una referencia (portón, esquina o negocio cercano), así llega directo el delivery."
         : confirmationText;
       try {
         const confirmationWamid = await sendWhatsAppText(conn, phone, finalConfirmationText);
