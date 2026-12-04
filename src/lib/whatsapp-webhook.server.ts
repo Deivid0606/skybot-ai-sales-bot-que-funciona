@@ -1805,7 +1805,7 @@ async function processMessage(conn: Conn, profileName: string | null, message: I
     const askedForHouseNumber = /¿Tu casa tiene número\?/i.test(String(recentQuestion?.body??"")) &&
       (!recentQuestion?.created_at || Date.now()-new Date(recentQuestion.created_at).getTime()<48*60*60*1000);
     const normalizedHouseReply = normalizeIntentText(body);
-    const noNumber = /^(?:no|no tiene|no tengo|sin numero|s\\/?n)(?:[.,! ]|$)/.test(normalizedHouseReply);
+    const noNumber = /^(?:no|no tiene|no tengo|sin numero)(?:[.,! ]|$)/.test(normalizedHouseReply);
     const numbered = body.trim().match(/^(?:(?:numero|nro|n°|nº|casa)\s*[:#-]?\s*)?(\d{1,6}[a-zA-Z]?)\s*[.!]?$/i);
     if (askedForHouseNumber && (noNumber || numbered)) {
       const {data: orderToClarify} = await supabaseAdmin.from("orders")
@@ -1866,7 +1866,7 @@ async function processMessage(conn: Conn, profileName: string | null, message: I
           .order("created_at",{ascending:false}).limit(1).maybeSingle();
         await notifyPostSaleDeliveryData({workspaceId,ownerId,order:gpsOrd,what:"la ubicación GPS"});
         const first=firstNameOf(gpsOrd?.customer_name);
-        const thanks=`¡Gracias por la ubicación${first?`, ${first}`:""}! 😊 Ya la agregué a tu pedido para que el repartidor llegue sin problema.\\n\\n🏠 ¿Tu casa tiene número? Pasame el número; si no, decime «sin número» y una referencia para el delivery.`;
+        const thanks=`¡Gracias por la ubicación${first?`, ${first}`:""}! 😊 Ya la agregué a tu pedido para que el repartidor llegue sin problema.\n\n🏠 ¿Tu casa tiene número? Pasame el número; si no, decime «sin número» y una referencia para el delivery.`;
         const tw=await sendWhatsAppText(conn,phone,thanks);
         await supabaseAdmin.from("messages").insert({workspace_id:workspaceId,user_id:ownerId,
           conversation_id:conversation.id,ad_id:attributedAdId,direction:"outbound",sender:"ai",
