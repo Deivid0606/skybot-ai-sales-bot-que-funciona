@@ -57,7 +57,12 @@ function chooseOption(part:string,product:ProductForCart):{optionId:string;quant
   const requested=requestedCount(part);
   const exact=options.filter(o=>o.quantity===requested);
   // Explicit quantity selects only one real catalog promotion, not an AI estimate.
-  const selected=exact.length===1 ? exact[0] : options.length===1 ? options[0] : null;
+  // Para varias unidades sin promoción exacta, cotizar con la opción real
+  // de 1 unidad si es única; nunca inventar precios de promoción.
+  const unitOptions=options.filter(o=>Number(o.quantity)===1);
+  const selected=exact.length===1 ? exact[0]
+    : requested>1 && !exact.length && unitOptions.length===1 ? unitOptions[0]
+    : options.length===1 ? options[0] : null;
   if(!selected)return null;
   const isBox=/\b(?:caja|pack|combo)\b/.test(norm(selected.label));
   if(selected.quantity>1&&!isBox&&requested>selected.quantity&&requested%selected.quantity!==0)
