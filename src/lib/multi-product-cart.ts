@@ -39,7 +39,7 @@ function productScore(segment:string,product:ProductForCart):number{
   const coreName=product.name.split(/\s[–—-]\s|[|,:(]/)[0];
   const nameTerms=tokens([coreName]).map(singular);
   if(!words.length||(!keywordTerms.length&&!nameTerms.length))return 0;
-  const found=words.filter(w=>keywordTerms.some(t=>closeToken(w,t))||nameTerms.includes(singular(w))||nameTerms.some(t=>closeToken(w,t)));
+  const found=words.filter(w=>keywordTerms.some(t=>closeToken(w,t))||nameTerms.includes(singular(w)));
   return found.length;
 }
 const wordsToNumber:Record<string,number>={un:1,uno:1,una:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10};
@@ -94,6 +94,29 @@ export function resolveExplicitMultiProductCart(message:string,products:ProductF
   }
   return result.length>=2?result:null;
 }
+/**
+ * Customer may confirm the SAME basket in a follow-up: "el plumero y la cuchilla".
+ * This is allowed only while a checkout is active, with two unambiguous product
+ * names and a price option for every line. A generic "y" is never sufficient.
+ */
+export function resolveContextualMultiProductCart(
+  message: string, products: ProductForCart[], activeProductId: string | null | undefined,
+): MultiProductLine[] | null {
+  if (!activeProductId) return null;
+  const n = norm(message);
+  if (/\\b(?:no quiero|sin |cancel|anular|despues|mas adelante|precio|cuanto|consulta|stock)\\b/.test(n)) return null;
+  if (!/\\s+y\\s+|\\s*\\+\\s*/i.test(message)) return null;
+  const parts = message.split(/\\s+y\\s+|\\s*\\+\\s*/i)
+    .map(x => x.trim()).filter(Boolean);
+  if (parts.length < 2 || parts.length > 10) return null;
+  const lines = parts.map(part => resolveNamedProductLine(part, products));
+  if (lines.some(x => !x)) return null;
+  const selected = lines as MultiProductLine[];
+  if (!selected.some(x => x.productId === activeProductId)) return null;
+  if (new Set(selected.map(x => x.productId)).size !== selected.length) return null;
+  return resolveCartPricing(selected, products) ? selected : null;
+}
+
 export function resolveCartPricing(lines:MultiProductLine[],products:ProductForCart[]){
   if(lines.length<2||lines.length>10||new Set(lines.map(x=>x.productId)).size!==lines.length)return null;
   const resolved=lines.map(line=>{
