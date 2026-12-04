@@ -1866,7 +1866,7 @@ async function processMessage(conn: Conn, profileName: string | null, message: I
           .order("created_at",{ascending:false}).limit(1).maybeSingle();
         await notifyPostSaleDeliveryData({workspaceId,ownerId,order:gpsOrd,what:"la ubicación GPS"});
         const first=firstNameOf(gpsOrd?.customer_name);
-        const thanks=`¡Gracias por la ubicación${first?`, ${first}`:""}! 😊 Ya la agregué a tu pedido para que el repartidor llegue sin problema.`;
+        const thanks=`¡Gracias por la ubicación${first?`, ${first}`:""}! 😊 Ya la agregué a tu pedido para que el repartidor llegue sin problema.\\n\\n🏠 ¿Tu casa tiene número? Pasame el número; si no, decime «sin número» y una referencia para el delivery.`;
         const tw=await sendWhatsAppText(conn,phone,thanks);
         await supabaseAdmin.from("messages").insert({workspace_id:workspaceId,user_id:ownerId,
           conversation_id:conversation.id,ad_id:attributedAdId,direction:"outbound",sender:"ai",
