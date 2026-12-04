@@ -125,7 +125,11 @@ async function importWorkspace(ws: WorkspaceRow, onlyProductId?: string, onlyOrd
     linked: true,
     orders: rows.map(o => ({
       source_order_id: o.id, order_number: o.order_number, customer_name: o.customer_name, phone: o.phone,
-      city: o.city, departamento: o.departamento, street: o.street, district: o.district, email: "", obs: "",
+      city: o.city, departamento: o.departamento, street: o.street, district: o.district, email: "",
+      // Enviar solo las indicaciones logísticas, nunca mensajes internos de IA.
+      obs: String(o.observations ?? "").split(" | ")
+        .filter((note: string) => /^(?:NUMERO DE CASA:|CASA SIN NUMERO|DIRECCIÓN\/REFERENCIA del cliente|ENTREGA:)/i.test(note))
+        .join(" | ").slice(0,800),
       sku: o.sku, product_title: o.product_title, quantity: o.quantity, total: o.total,
       ...(linesFor(o).length ? {items:finalLinesFor(o)} : {}),
       payment_method: o.payment_method, payment_status: o.payment_status, receipt_url: o.receipt_url,
