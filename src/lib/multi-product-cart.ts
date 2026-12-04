@@ -104,9 +104,9 @@ export function resolveContextualMultiProductCart(
 ): MultiProductLine[] | null {
   if (!activeProductId) return null;
   const n = norm(message);
-  if (/\\b(?:no quiero|sin |cancel|anular|despues|mas adelante|precio|cuanto|consulta|stock)\\b/.test(n)) return null;
-  if (!/\\s+y\\s+|\\s*\\+\\s*/i.test(message)) return null;
-  const parts = message.split(/\\s+y\\s+|\\s*\\+\\s*/i)
+  if (/\b(?:no quiero|sin |cancel|anular|despues|mas adelante|precio|cuanto|consulta|stock)\b/.test(n)) return null;
+  if (!/\s+y\s+|\s*\+\s*/i.test(message)) return null;
+  const parts = message.split(/\s+y\s+|\s*\+\s*/i)
     .map(x => x.trim()).filter(Boolean);
   if (parts.length < 2 || parts.length > 10) return null;
   const lines = parts.map(part => resolveNamedProductLine(part, products));
