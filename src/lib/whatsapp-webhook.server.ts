@@ -1795,6 +1795,50 @@ async function processMessage(conn: Conn, profileName: string | null, message: I
     }
   }
 
+  // El número de casa es OPCIONAL. Si lo preguntamos al confirmar la compra,
+  // interpretar solo respuestas inequívocas y guardarlas sin generar otra orden.
+  if (conversation.sale_closed && !media && !isLocation) {
+    const {data: recentQuestion} = await supabaseAdmin.from("messages")
+      .select("body,created_at").eq("workspace_id",workspaceId)
+      .eq("conversation_id",conversation.id).eq("direction","outbound")
+      .order("created_at",{ascending:false}).limit(1).maybeSingle();
+    const askedForHouseNumber = /¿Tu casa tiene número\?/i.test(String(recentQuestion?.body??"")) &&
+      (!recentQuestion?.created_at || Date.now()-new Date(recentQuestion.created_at).getTime()<48*60*60*1000);
+    const normalizedHouseReply = normalizeIntentText(body);
+    const noNumber = /^(?:no|no tiene|no tengo|sin numero|s\\/?n)(?:[.,! ]|$)/.test(normalizedHouseReply);
+    const numbered = body.trim().match(/^(?:(?:numero|nro|n°|nº|casa)\s*[:#-]?\s*)?(\d{1,6}[a-zA-Z]?)\s*[.!]?$/i);
+    if (askedForHouseNumber && (noNumber || numbered)) {
+      const {data: orderToClarify} = await supabaseAdmin.from("orders")
+        .select("id,order_number,status,observations")
+        .eq("workspace_id",workspaceId).eq("conversation_id",conversation.id)
+        .neq("status","cancelado").order("created_at",{ascending:false}).limit(1).maybeSingle();
+      if (orderToClarify) {
+        const note=noNumber
+          ? `CASA SIN NUMERO (declarado por el cliente): ${body.trim().slice(0,160)}`
+          : `NUMERO DE CASA: ${numbered![1]}`;
+        const prior=String(orderToClarify.observations??"");
+        const {error: houseErr}=await supabaseAdmin.from("orders")
+          .update({observations:[prior,note].filter(Boolean).join(" | ")} as any)
+          .eq("workspace_id",workspaceId).eq("id",orderToClarify.id);
+        if (!houseErr) {
+          await notifyPostSaleDeliveryData({workspaceId,ownerId,order:orderToClarify,what:"el número de casa"});
+          const response=noNumber
+            ? "¡Anotado! 😊 Si tu casa no tiene número, pasame una referencia fácil de ubicar (color del portón, negocio cercano o esquina), así llega mejor el delivery."
+            : "¡Perfecto! 😊 Ya agregué el número de casa a las indicaciones de tu pedido.";
+          const responseWamid=await sendWhatsAppText(conn,phone,response);
+          await supabaseAdmin.from("messages").insert({workspace_id:workspaceId,user_id:ownerId,
+            conversation_id:conversation.id,ad_id:attributedAdId,direction:"outbound",
+            sender:"ai",response_origin:"code",body:response,wamid:responseWamid,status:"sent"} as any);
+          await supabaseAdmin.from("conversations")
+            .update({last_message:response,last_message_at:new Date().toISOString(),unread_count:0})
+            .eq("workspace_id",workspaceId).eq("id",conversation.id);
+          return;
+        }
+        console.error("[BOT_SKY_HOUSE_NUMBER_SAVE]",houseErr);
+      }
+    }
+  }
+
   // POSTVENTA: nunca reiniciar checkout ni volver a preguntar la ciudad por un GPS.
   // El mensaje ya fue insertado en messages (incluidas coordenadas nativas).
   // Asociar su enlace al pedido realmente registrado, sin tocar PEDIDOS/UI.
@@ -3893,16 +3937,23 @@ ${expectedReceiptTotal !== null && documentedReceiptTotal > expectedReceiptTotal
         ? confirmedMessage.replace(/^✅ PEDIDO CONFIRMADO 🎉/, "🧾 PEDIDO REGISTRADO — PAGO EN REVISIÓN")
           .replace(/¡Muchas gracias por tu compra! 😊/,"Recibimos tu pedido y comprobante. El pago debe verificarse antes de despachar. 😊")
         : confirmedMessage;
+      // La numeración es opcional y se solicita DESPUÉS de registrar el pedido:
+      // nunca frena la venta ni convierte un GPS correcto en dirección inválida.
+      const needsHouseNumber = !isAdvance &&
+        !/\\b(?:n[úu]mero|nro|n[°º]|casa)\\s*[:#-]?\\s*\\d{1,6}\\b/i.test(String(savedConfirmationOrder.street??""));
+      const finalConfirmationText = needsHouseNumber
+        ? confirmationText + "\\n\\n🏠 ¿Tu casa tiene número? Pasame el número; si no tiene, decime «sin número» y una referencia (portón, esquina o negocio cercano), así llega directo el delivery."
+        : confirmationText;
       try {
-        const confirmationWamid = await sendWhatsAppText(conn, phone, confirmationText);
+        const confirmationWamid = await sendWhatsAppText(conn, phone, finalConfirmationText);
         await supabaseAdmin.from("messages").insert({
           workspace_id: workspaceId, user_id: ownerId,
           conversation_id: conversation.id, ad_id: attributedAdId,
-          direction: "outbound", sender: "ai", body: confirmationText,
+          direction: "outbound", sender: "ai", body: finalConfirmationText,
           wamid: confirmationWamid, status: "sent", response_origin: "code",
         } as any);
         await supabaseAdmin.from("conversations").update({
-          last_message: confirmationText,
+          last_message: finalConfirmationText,
           last_message_at: new Date().toISOString(),
         }).eq("id", conversation.id).eq("workspace_id", workspaceId);
       } catch (confirmationError) {
