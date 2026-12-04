@@ -4,7 +4,7 @@ import { isValidDeliveryAddress, isValidCustomerName } from "@/lib/sale-reconcil
 import { PY_CITIES, findParaguayPlace, departmentIn, isAmbiguousPlaceName, hasPlaceCue } from "@/lib/py-cities";
 import { COVERAGE_CATEGORY } from "@/lib/managed-coverage";
 import { SALES_RULES_CATEGORY } from "@/lib/sales-rules";
-import { resolveExplicitMultiProductCart, resolveNamedProductLine, resolveCartPricing, type MultiProductLine } from "@/lib/multi-product-cart";
+import { resolveExplicitMultiProductCart, resolveContextualMultiProductCart, resolveNamedProductLine, resolveCartPricing, type MultiProductLine } from "@/lib/multi-product-cart";
 
 type Product = AiContext["products"][number];
 type Option = Product["product_prices"][number];
@@ -865,7 +865,8 @@ export function advanceRuleSale(ctx:AiContext, text:string, existing:SaleState={
   // El texto leído de un comprobante o de una imagen («Concepto: ALARGUE CANILLA»)
   // nunca cambia el producto de la venta en curso.
   const fromMedia=/^\s*(?:\[(?:imagen|documento)\]\s*)?COMPROBANTE\b/i.test(text) || /^\s*\[(?:imagen|documento)\]/i.test(text);
-  const requestedMulti = !fromMedia ? resolveExplicitMultiProductCart(text,ctx.products) : null;
+  const requestedMulti = !fromMedia ? (resolveExplicitMultiProductCart(text,ctx.products) ??
+    resolveContextualMultiProductCart(text,ctx.products,s.productId)) : null;
   const direct=fromMedia && s.productId ? null : selectProduct(ctx,text);
   const addOnCue=/^(?:y\s+|tambien\s+|ademas\s+|agregame\s+|agrega\s+|sumale\s+|sumame\s+)/.test(n);
   const namedAddition=addOnCue && !fromMedia ? resolveNamedProductLine(text,ctx.products) : null;
@@ -889,7 +890,10 @@ export function advanceRuleSale(ctx:AiContext, text:string, existing:SaleState={
       s.awaiting="variant";
     }
   } else if (direct && direct.id!==s.productId && !s.multiProductLines?.some(line=>line.productId===direct.id)) {
-    s={productId:direct.id};
+    // Viewing another catalog item is not consent to discard an existing
+    // multi-product checkout. Keep the basket until the customer explicitly
+    // changes/cancels it or the checkout has finished.
+    if (!s.multiProductLines?.length) s={productId:direct.id};
   }
   const p=ctx.products.find(x=>x.id===s.productId)??(ctx.activeProductId?ctx.products.find(x=>x.id===ctx.activeProductId):undefined);
   if(!p)return null;
