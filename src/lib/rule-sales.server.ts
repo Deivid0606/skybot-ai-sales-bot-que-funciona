@@ -700,14 +700,24 @@ function selectOption(text:string, options:Option[], awaiting=false):Option|null
 function countOf(text:string, expecting:boolean):number|null {
   const n=norm(text);
   const word:Record<string,number>={un:1,uno:1,una:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6};
-  const m=n.match(/\b(\d{1,3}|un|uno|una|dos|tres|cuatro|cinco|seis)\s*(?:unidad(?:es)?|piezas?)\b/)
-    ?? n.match(/\b(?:el|la|los|las)\s+de\s+(\d{1,3}|un|uno|una|dos|tres|cuatro|cinco|seis)\b(?![.,\s]?\d)(?!\s*(?:mil|k|gs|guaranies|lucas)\b)/)
-    ?? n.match(/\b(?:quiero|llevo|dame|necesito|mandame|pido)\s+(\d{1,3}|un|uno|una|dos|tres|cuatro|cinco|seis)\b/)
-    ?? n.match(/\bcada\s+(?:uno|una)\b[\s,.;y]*(\d{1,2}|dos|tres|cuatro|cinco|seis)\b/)
-    ?? n.match(/\b(\d{1,2}|dos|tres|cuatro|cinco|seis)\s+(?:cajas?|packs?|juegos?)\b/)
-    ?? (expecting ? n.match(/^(\d{1,3}|un|uno|una|dos|tres|cuatro|cinco|seis)$/) ?? n.match(/(?:^|,)\s*(dos|tres|cuatro|cinco|seis)\s*$/) : null);
+  // Una corrección explícita prevalece sobre cantidades antiguas.
+  const correction=n.match(/\b(?:solo|solamente|nomas|nada mas)\s+(un|uno|una|\d{1,2})\s*(?:quiero|llevo|pido)?\b/);
+  if(correction){const v=word[correction[1]]??Number(correction[1]);if(Number.isInteger(v)&&v>0&&v<=25)return v;}
+  const patterns=[
+    /\b(\d{1,3}|un|uno|una|dos|tres|cuatro|cinco|seis)\s*(?:unidad(?:es)?|piezas?)\b/,
+    /\b(?:el|la|los|las)\s+de\s+(\d{1,3}|un|uno|una|dos|tres|cuatro|cinco|seis)\b(?![.,\s]?\d)(?!\s*(?:mil|k|gs|guaranies|lucas)\b)/,
+    /\b(?:quiero|llevo|dame|necesito|mandame|pido)\s+(\d{1,3}|un|uno|una|dos|tres|cuatro|cinco|seis)\b/,
+    /\bcada\s+(?:uno|una)\b[\s,.;y]*(\d{1,2}|dos|tres|cuatro|cinco|seis)\b/,
+    /\b(\d{1,2}|dos|tres|cuatro|cinco|seis)\s+(?:cajas?|packs?|juegos?)\b/
+  ];
+  let m:RegExpMatchArray|null=null;
+  for(const re of patterns){m=n.match(re);if(m)break;}
+  if(!m && expecting)m=n.match(/^(\d{1,3}|un|uno|una|dos|tres|cuatro|cinco|seis)$/)??n.match(/(?:^|,)\s*(dos|tres|cuatro|cinco|seis)\s*$/);
   if(!m)return null;
-  const num=word[m[1]]??Number(m[1]);return Number.isInteger(num)&&num>0&&num<=100?num:null;
+  // No confundir 20 metros, 300 LED, 10 litros o capacidades con cantidad.
+  const tail=n.slice((m.index??0)+m[0].length);
+  if(/^\s*(?:metros?|mts?|m|led|litros?|lts?|l|cm|mm|kg|kilos?|gramos?|g)\b/.test(tail))return null;
+  const num=word[m[1]]??Number(m[1]);return Number.isInteger(num)&&num>0&&num<=25?num:null;
 }
 /** Palabras que indican lugar, horario o pedido: nunca forman parte de un nombre. */
 const NOT_A_NAME=/\b(?:ahora|despues|luego|manana|hoy|pasado|voy|vamos|sali(?:r|endo|go|mos|dr[eé])|vuelvo|regreso|puedo|tengo|estare|estaria|espera|esperame|avisar|hablamos|llevar|pasar|cuando|estoy|estamos|en|aeropuerto|trabajo|oficina|empresa|salgo|almorzar|almuerzo|horas?|hs|hasta|desde|avisa|avisame|avisas|traigas|traer|trae|aca|aqui|alla|cerca|frente|casa|shopping|colegio|hospital|terminal|cada|unidades?|cajas?)\b/;
