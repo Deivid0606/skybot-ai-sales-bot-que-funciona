@@ -1806,7 +1806,7 @@ async function processMessage(conn: Conn, profileName: string | null, message: I
       (!recentQuestion?.created_at || Date.now()-new Date(recentQuestion.created_at).getTime()<48*60*60*1000);
     const normalizedHouseReply = normalizeIntentText(body);
     const noNumber = /^(?:no|no tiene|no tengo|sin numero)(?:[.,! ]|$)/.test(normalizedHouseReply);
-    const numbered = body.trim().match(/^(?:(?:numero|nro|n°|nº|casa)\s*[:#-]?\s*)?(\d{1,6}[a-zA-Z]?)\s*[.!]?$/i);
+    const numbered = body.trim().match(/^(?:(?:numero|nro|n°|nº|casa)\s*[:#-]?\s*)?(\d{1,6}[a-zA-Z]?)(?:\s+(?:numero|nro|n°|nº)\s*(?:de\s+)?casa)?\s*[.!]?$/i);
     if (askedForHouseNumber && (noNumber || numbered)) {
       const {data: orderToClarify} = await supabaseAdmin.from("orders")
         .select("id,order_number,status,observations")
@@ -1816,9 +1816,10 @@ async function processMessage(conn: Conn, profileName: string | null, message: I
         const note=noNumber
           ? `CASA SIN NUMERO (declarado por el cliente): ${body.trim().slice(0,160)}`
           : `NUMERO DE CASA: ${numbered![1]}`;
-        const prior=String(orderToClarify.observations??"");
+        const prior=String(orderToClarify.observations??"")
+          .split(" | ").filter((part:string)=>!/^NUMERO DE CASA:|^CASA SIN NUMERO/i.test(part));
         const {error: houseErr}=await supabaseAdmin.from("orders")
-          .update({observations:[prior,note].filter(Boolean).join(" | ")} as any)
+          .update({observations:[...prior,note].filter(Boolean).join(" | ")} as any)
           .eq("workspace_id",workspaceId).eq("id",orderToClarify.id);
         if (!houseErr) {
           await notifyPostSaleDeliveryData({workspaceId,ownerId,order:orderToClarify,what:"el número de casa"});
